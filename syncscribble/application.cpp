@@ -270,7 +270,7 @@ bool appInit(int argc, char* argv[])
   Painter::initFontStash(FONS_DELAY_LOAD | FONS_SUMMED);
   fonsInternalParams(Painter::fontStash)->notDefCodePt = 0xFE56;
 
-  int painterFlags = (ScribbleApp::cfg->Int("glRender") ? Painter::PAINT_GL : Painter::PAINT_SW) |
+  int painterFlags = (ScribbleApp::cfg->Int("glRender") ? Painter::PAINT_GL : (Painter::PAINT_SW | Painter::SW_NO_XC)) |
       Painter::SW_FALLBACK | Painter::CACHE_IMAGES | (sRGB ? Painter::SRGB_AWARE : 0) |
       (SCRIBBLE_DEBUG ? Painter::PAINT_DEBUG_GL : 0) | (USE_GL_BLITTER ? Painter::SW_BLIT_GL : 0);
   Painter* painter = new Painter(painterFlags ^ ScribbleApp::cfg->Int("nvgGlFlags"));  // for testing/debugging

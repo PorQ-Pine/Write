@@ -1266,8 +1266,9 @@ void ScribbleArea::doCommand(int itemid)
     break;
   case ID_ZOOMWIDTH:
     if(getZoom() == zoomSteps[DEFAULT_ZOOM_IDX]) {
+      Point pageCorner = pageDimToDim(Point(0, 0));  // setZoom() can change currPageNum
       setZoom(getViewWidth()/currPage->width()/preScale - 0.02);
-      setCornerPos(pageDimToDim(Point(0, 0)));
+      setCornerPos(pageCorner);
     } else {
       resetZoom();
     }
