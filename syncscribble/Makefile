@@ -54,6 +54,7 @@ TARGET = Write
 # build application.cpp first since that contains impl. for single header libraries
 SOURCES = \
   application.cpp \
+  x11present.cpp \
   resources.cpp \
   basics.cpp \
   strokebuilder.cpp \

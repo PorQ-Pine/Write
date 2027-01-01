@@ -409,6 +409,10 @@ bool Application::processEvents()
   return platformProcessEvents(true) && runApplication;
 }
 
+#if PLATFORM_LINUX
+void presentX11SW(int x, int y, int w, int h);
+#endif
+
 void Application::layoutAndDraw()
 {
   if(isSuspended) return;
@@ -430,7 +434,14 @@ void Application::layoutAndDraw()
   if(layoutAndDraw(w, h)) {
     if(frameHook)
       frameHook(lastDirty);
+#if PLATFORM_LINUX
+    if(!glRender)
+      presentX11SW(int(lastDirty.left), int(lastDirty.top), int(lastDirty.width()), int(lastDirty.height()));
+    else
+      platformPresent();
+#else
     platformPresent();
+#endif
   }
   if(devHooks)
     devHooks->poll();
