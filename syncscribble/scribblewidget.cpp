@@ -208,7 +208,8 @@ Rect ScribbleWidget::bounds(SvgPainter* svgp) const
 Rect ScribbleWidget::dirtyRect() const
 {
   const Rect& dirty = scribbleView->dirtyRectScreen;
-  return dirty.isValid() ? m_layoutTransform.mapRect(dirty) : Rect();
+  Rect r = dirty.isValid() ? m_layoutTransform.mapRect(dirty) : Rect();
+  return r;
 }
 
 void ScribbleWidget::draw(SvgPainter* svgp) const
@@ -257,6 +258,39 @@ void ScribbleWidget::setScrollPosition(Dim pos, Dim vfrac)
   //real yc = bbox.top + (bbox.height() - h)*scrollY/scrollLimits.bottom + h/2;
   //scroller->setLayoutBounds(Rect::centerwh(Point(scribbleView->getViewWidth() - w/2 - 1, scrolly), w, scrollh));
 
+}
+
+bool ScribbleWidget::hideOverlaysForScroll()
+{
+  bool wasHidden = scrollOverlaysHidden;
+  scrollOverlaysHidden = true;
+  if(!wasHidden) {
+    if(scroller) scroller->setVisible(false);
+    if(scrollIndicator) scrollIndicator->setVisible(false);
+    for(Widget* w : overlays) { if(w) w->setVisible(false); }
+  }
+  if(window() && window()->gui()) {
+    scrollOverlaysTimer = window()->gui()->setTimer(500, this, scrollOverlaysTimer, [this](){
+      showScrollOverlays();
+      return 0;
+    });
+  }
+  return !wasHidden;
+}
+
+void ScribbleWidget::showScrollOverlays()
+{
+  if(!scrollOverlaysHidden) return;
+  scrollOverlaysHidden = false;
+  for(Widget* w : overlays) { if(w) w->setVisible(true); }
+  if(scribbleView) {
+    Dim scrpos = scribbleView->maxOriginY > scribbleView->minOriginY
+        ? (scribbleView->maxOriginY - scribbleView->rawyoffset)/(scribbleView->maxOriginY - scribbleView->minOriginY) : -1;
+    Dim vfrac = scribbleView->viewportRect.height()/(scribbleView->viewportRect.height()
+        + scribbleView->maxOriginY - scribbleView->minOriginY);
+    showScroller();
+    setScrollPosition(scrpos, vfrac);
+  }
 }
 
 void ScribbleWidget::showScroller()

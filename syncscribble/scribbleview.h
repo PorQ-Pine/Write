@@ -2,6 +2,7 @@
 
 #include <deque>
 #include <memory>
+#include <vector>
 #include "usvg/painter.h"
 #include "scribbleconfig.h"
 #include "scribblemode.h"
@@ -10,9 +11,14 @@
 struct InputPoint;
 class ScribbleWidget;
 
+struct ScrollBlitInfo { Rect rect; Dim dx, dy; };
+extern bool scrollBlitActive;
+std::vector<ScrollBlitInfo> takePendingScrollBlits();
+
 class ScribbleView
 {
 friend class ScribbleInput;
+friend class ScribbleWidget;
 public:
   ScribbleView();
   virtual ~ScribbleView() {}
@@ -109,6 +115,8 @@ protected:
   Dim mZoom = 1;
   Dim preScale = 1;
   Dim mScale = 1;
+  Dim lastRenderedScale = 0;
+  bool hasRenderedFrame = false;
   //Dim fontSize;
   Dim xorigin = 0;
   Dim yorigin = 0;

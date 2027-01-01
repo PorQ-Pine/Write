@@ -1,5 +1,6 @@
 #pragma once
 
+#include <vector>
 #include "basics.h"
 #include "ugui/svggui.h"
 
@@ -20,6 +21,12 @@ public:
   void startTimer(Dim periodMs);
   void setScrollPosition(Dim pos, Dim vfrac);
   void showScroller();
+  bool hideOverlaysForScroll();
+  void showScrollOverlays();
+
+  std::vector<Widget*> overlays;
+  bool scrollOverlaysHidden = false;
+  Timer* scrollOverlaysTimer = NULL;
 
   ScribbleView* scribbleView;
   Widget* scroller = NULL;

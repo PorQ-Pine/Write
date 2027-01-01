@@ -1,4 +1,6 @@
 #include "application.h"
+#include <cmath>
+#include <cstring>
 #include "usvg/svgpainter.h"
 #include "usvg/svgparser.h"
 #include "ugui/svggui.h"
@@ -282,12 +284,18 @@ bool appInit(int argc, char* argv[])
       nvgluSetFramebufferSRGB(1);  // no-op for GLES - sRGB enabled iff FB is sRGB
   }
   else {
+#if PLATFORM_LINUX
+    scrollBlitActive = true;
+#endif
     // no threads in browser (would require SharedArrayBuffer, i.e. cross-origin isolation)
     int ncores = PLATFORM_EMSCRIPTEN ? 1 : std::thread::hardware_concurrency();
     int nthreads = (ncores > 0 ? ncores : 4);  // hyperthreading incl on Windows
+    nthreads = scribbleApp->cfg->Int("swThreads", 1);  // 1 avoids thread-pool wake overhead on small partial redraws
     if(nthreads > 1) {
+      int xthreads = nthreads >= 4 ? nthreads/2 : 1;
+      int ythreads = nthreads/xthreads;
       swThreadPool = new ThreadPool(nthreads);
-      nvgswSetThreading(painter->vg, nthreads/2, 2, poolSubmit, poolWait);
+      nvgswSetThreading(painter->vg, xthreads, ythreads, poolSubmit, poolWait);
     }
   }
 
@@ -411,6 +419,44 @@ bool Application::processEvents()
 
 #if PLATFORM_LINUX
 void presentX11SW(int x, int y, int w, int h);
+void scrollX11SW(int x, int y, int w, int h, int dx, int dy);
+#endif
+
+#if PLATFORM_LINUX
+static void applyPendingScrollBlits(PlatformFramebuffer& fb)
+{
+  std::vector<ScrollBlitInfo> blits = takePendingScrollBlits();
+  if(blits.empty() || !fb.pixels) return;
+  float scale = Application::gui ? Application::gui->paintScale : 1;
+  uint32_t* px = (uint32_t*)fb.pixels;
+  for(const ScrollBlitInfo& b : blits) {
+    int x0 = std::max(0, int(b.rect.left * scale));
+    int y0 = std::max(0, int(b.rect.top * scale));
+    int x1 = std::min(fb.width, int(std::ceil(b.rect.right * scale)));
+    int y1 = std::min(fb.height, int(std::ceil(b.rect.bottom * scale)));
+    int dx = int(std::lround(b.dx * scale));
+    int dy = int(std::lround(b.dy * scale));
+    if(x1 <= x0 || y1 <= y0) continue;
+    if(dy != 0 && dx == 0) {
+      int hcopy = y1 - y0 - std::abs(dy);
+      if(hcopy <= 0) continue;
+      int sy = y0 + (dy > 0 ? 0 : -dy);
+      int ty = y0 + (dy > 0 ? dy : 0);
+      for(int y = 0; y < hcopy; ++y)
+        memmove(px + size_t(ty + y)*fb.width + x0, px + size_t(sy + y)*fb.width + x0, size_t(x1 - x0)*4);
+      scrollX11SW(x0, y0, x1 - x0, y1 - y0, 0, dy);
+    }
+    else if(dx != 0 && dy == 0) {
+      int wcopy = x1 - x0 - std::abs(dx);
+      if(wcopy <= 0) continue;
+      int sx = x0 + (dx > 0 ? 0 : -dx);
+      int tx = x0 + (dx > 0 ? dx : 0);
+      for(int y = y0; y < y1; ++y)
+        memmove(px + size_t(y)*fb.width + tx, px + size_t(y)*fb.width + sx, size_t(wcopy)*4);
+      scrollX11SW(x0, y0, x1 - x0, y1 - y0, dx, 0);
+    }
+  }
+}
 #endif
 
 void Application::layoutAndDraw()
@@ -430,6 +476,10 @@ void Application::layoutAndDraw()
       prevFB = fb;
     }
     w = fb.width;  h = fb.height;
+#if PLATFORM_LINUX
+    if(!glRender)
+      applyPendingScrollBlits(fb);
+#endif
   }
   if(layoutAndDraw(w, h)) {
     if(frameHook)

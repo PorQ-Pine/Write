@@ -156,6 +156,7 @@ void ScribbleConfig::init()
   //  64 = SW_NO_XC, 512 = PAINT_DEBUG_GL
   cfg["nvgGlFlags"] = 0;
   cfg["glRender"] = 1;  // we'll try GL on first run
+  cfg["swThreads"] = 1;  // SW renderer threads; 1 is fastest for small partial redraws
 
   // advanced vs. basic prefs in Preferences dialog
   cfg["showAdvPrefs"] = 0;

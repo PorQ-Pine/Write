@@ -3,6 +3,19 @@
 #include "scribblewidget.h"
 
 
+bool scrollBlitActive = false;
+
+struct PendingScrollBlit { ScribbleView* view; ScrollBlitInfo info; };
+static std::vector<PendingScrollBlit> pendingScrollBlits;
+
+std::vector<ScrollBlitInfo> takePendingScrollBlits()
+{
+  std::vector<ScrollBlitInfo> out;
+  for(PendingScrollBlit& p : pendingScrollBlits) out.push_back(p.info);
+  pendingScrollBlits.clear();
+  return out;
+}
+
 const Dim ScribbleView::zoomSteps[] = {0.1, 0.125, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9,
                                        1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5, 6, 7, 8, 9, 10};
 #define NUM_ZOOM_STEPS (sizeof(zoomSteps)/sizeof(zoomSteps[0]))
@@ -59,6 +72,7 @@ void ScribbleView::loadConfig(ScribbleConfig* _cfg)
 void ScribbleView::doResizeEvent(const Rect& newsize)
 {
   screenRect = newsize.toSize();
+  hasRenderedFrame = false;
   viewportRect = screenToDim(screenRect.toSize());
 
   doCancelAction();
@@ -296,16 +310,63 @@ void ScribbleView::doPan(Dim dx, Dim dy)
   // note we're assuming xorigin, yorigin == 0
   rawxoffset = std::max(minOriginX, std::min(rawxoffset + dx, maxOriginX));
   rawyoffset = std::max(minOriginY, std::min(rawyoffset + dy, maxOriginY));
+  Dim oldpanx = panxoffset, oldpany = panyoffset;
   if(quantize(rawxoffset, unitsPerPx) == panxoffset && quantize(rawyoffset, unitsPerPx) == panyoffset)
     return;
   panxoffset = quantize(rawxoffset, unitsPerPx);  //totalxoffset - xorigin;
   panyoffset = quantize(rawyoffset, unitsPerPx);  //totalyoffset - yorigin;
-  dirtyRectScreen = screenRect;
+  Dim pdx = panxoffset - oldpanx, pdy = panyoffset - oldpany;
+  int pendIdx = -1;
+  for(size_t i = 0; i < pendingScrollBlits.size(); ++i) {
+    if(pendingScrollBlits[i].view == this) { pendIdx = int(i); break; }
+  }
+  bool canBlit = scrollBlitActive && hasRenderedFrame && mScale == lastRenderedScale
+      && !dirtyRectDim.isValid() && (pendIdx >= 0 || !dirtyRectScreen.isValid());
+  if(canBlit && widget && widget->hideOverlaysForScroll()) {
+    // overlays were just hidden: do one full redraw to erase them, then scroll blits are clean
+    if(pendIdx >= 0) pendingScrollBlits.erase(pendingScrollBlits.begin() + pendIdx);
+    dirtyRectScreen = screenRect;
+  }
+  else if(canBlit) {
+    if(pendIdx < 0) {
+      pendingScrollBlits.push_back({this, {Rect(screenRect).translate(screenOrigin.x, screenOrigin.y), 0, 0}});
+      pendIdx = int(pendingScrollBlits.size()) - 1;
+    }
+    PendingScrollBlit& pend = pendingScrollBlits[pendIdx];
+    pend.info.dx += pdx;
+    pend.info.dy += pdy;
+    Dim tdx = pend.info.dx, tdy = pend.info.dy;
+    Dim adx = tdx < 0 ? -tdx : tdx, ady = tdy < 0 ? -tdy : tdy;
+    bool full = (adx > 1e-6 && ady > 1e-6) || tdx >= screenRect.width() || tdx <= -screenRect.width()
+        || tdy >= screenRect.height() || tdy <= -screenRect.height();
+    if(full) {
+      pendingScrollBlits.erase(pendingScrollBlits.begin() + pendIdx);
+      dirtyRectScreen = screenRect;
+    }
+    else if(tdx == 0 && tdy == 0) {
+      pendingScrollBlits.erase(pendingScrollBlits.begin() + pendIdx);
+      dirtyRectScreen = Rect();
+    }
+    else if(tdy != 0) {
+      Dim h = tdy < 0 ? -tdy : tdy;
+      dirtyRectScreen = tdy > 0 ? Rect::ltrb(screenRect.left, screenRect.top, screenRect.right, screenRect.top + h)
+                                : Rect::ltrb(screenRect.left, screenRect.bottom - h, screenRect.right, screenRect.bottom);
+    }
+    else {
+      Dim w = tdx < 0 ? -tdx : tdx;
+      dirtyRectScreen = tdx > 0 ? Rect::ltrb(screenRect.left, screenRect.top, screenRect.left + w, screenRect.bottom)
+                                : Rect::ltrb(screenRect.right - w, screenRect.top, screenRect.right, screenRect.bottom);
+    }
+  }
+  else {
+    if(pendIdx >= 0) pendingScrollBlits.erase(pendingScrollBlits.begin() + pendIdx);
+    dirtyRectScreen = screenRect;
+  }
   viewportRect = screenToDim(screenRect.toSize());
   // note that we use rawyoffset here since panyoffset could be slightly out of range
   Dim scrpos = maxOriginY > minOriginY ? (maxOriginY - rawyoffset)/(maxOriginY - minOriginY) : -1;
 
-  if(widget) {
+  if(widget && false) {
     widget->showScroller();
     widget->setScrollPosition(scrpos, viewportRect.height()/(viewportRect.height() + maxOriginY - minOriginY));
   }
@@ -607,5 +668,7 @@ void ScribbleView::doPaintEvent(Painter* painter, const Rect& dirty)
   drawScreen(painter, dirtyRectScreen);
   //painter->endFrame();
   dirtyRectScreen = Rect();
+  hasRenderedFrame = true;
+  lastRenderedScale = mScale;
   ++frameCount;
 }

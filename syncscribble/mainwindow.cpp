@@ -567,6 +567,7 @@ ScribbleWidget* MainWindow::createScribbleAreaWidget(Widget* container, Scribble
   statusbar->addWidget(timeRangeBtn);
   statusbar->addWidget(areaWidget->timeRangeLabel);
   contents->addWidget(statusbar);
+  areaWidget->overlays.push_back(statusbar);
 
   contents->addWidget(areaWidget->fileNameLabel);
   areaWidget->fileNameLabel->setVisible(false);  // only shown for multi-doc split
