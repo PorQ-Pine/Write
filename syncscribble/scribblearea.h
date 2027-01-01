@@ -36,9 +36,7 @@ struct SDL_Cursor_Deleter;
 
 class ScribbleArea : public ScribbleView
 {
-#ifdef SCRIBBLE_TEST
   friend class ScribbleTest;
-#endif
   friend class LinkDialog;
   friend class ScribbleDoc;
   friend class ClippingView;
@@ -229,12 +227,6 @@ protected:
 
   // experimental feature to select N most recent strokes
   int recentStrokeSelPos = -1;
-#if !PLATFORM_MOBILE
-  static bool staticInited;
-  static std::unique_ptr<SDL_Cursor, SDL_Cursor_Deleter> penCursor;
-  static std::unique_ptr<SDL_Cursor, SDL_Cursor_Deleter> panCursor;
-  static std::unique_ptr<SDL_Cursor, SDL_Cursor_Deleter> eraseCursor;
-#endif
   // some constants
   static const Dim ERASESTROKE_RADIUS;
   static const Dim ERASEFREE_RADIUS;
@@ -245,5 +237,4 @@ protected:
   static const Dim GROW_EXTRA;  // in multiples of GROW_STEP or ruling
   static const Dim AUTOSCROLL_BORDER;
   static const Dim MIN_CURSOR_RADIUS;
-  static const Color BACKGROUND_COLOR;
 };

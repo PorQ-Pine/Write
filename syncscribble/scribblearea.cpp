@@ -17,16 +17,8 @@ const Dim ScribbleArea::GROW_TRIGGER = 1.625;  // in multiples of GROW_STEP or r
 const Dim ScribbleArea::GROW_EXTRA = 2.5;  // in multiples of GROW_STEP or ruling
 const Dim ScribbleArea::AUTOSCROLL_BORDER = 60;
 const Dim ScribbleArea::MIN_CURSOR_RADIUS = 2;
-const Color ScribbleArea::BACKGROUND_COLOR = 0xFF444444;
 
 Image* ScribbleArea::watermark = NULL;
-#if !PLATFORM_MOBILE
-bool ScribbleArea::staticInited = false;
-struct SDL_Cursor_Deleter { void operator()(void* x) { if(x) SDL_FreeCursor(static_cast<SDL_Cursor*>(x)); } };
-std::unique_ptr<SDL_Cursor, SDL_Cursor_Deleter> ScribbleArea::penCursor;
-std::unique_ptr<SDL_Cursor, SDL_Cursor_Deleter> ScribbleArea::panCursor;
-std::unique_ptr<SDL_Cursor, SDL_Cursor_Deleter> ScribbleArea::eraseCursor;
-#endif
 
 ScribbleArea::ScribbleArea() : ScribbleView()
 {
@@ -57,8 +49,7 @@ void ScribbleArea::loadConfig(ScribbleConfig* _cfg)
   RectSelector::HANDLE_PAD = cfg->Int("singleTouchMode") == INPUTMODE_DRAW ? 8 : 4;
 
 #if !PLATFORM_MOBILE
-  if(!staticInited) {
-    staticInited = true;
+  if(!app->penCursor) {
     // cursors
     const Dim penradius = MIN_CURSOR_RADIUS/unitsPerPx;
     const Dim eraserradius = ERASESTROKE_RADIUS/unitsPerPx;
@@ -71,10 +62,7 @@ void ScribbleArea::loadConfig(ScribbleConfig* _cfg)
     penpaint.setFillBrush(Color::BLACK);
     penpaint.drawPath(Path2D().addEllipse(penradius + 1, penradius + 1, penradius+0.5, penradius+0.5));
     penpaint.endFrame();
-    SDL_Surface* pensurf = SDL_CreateRGBSurfaceFrom((void*)penimg.bytes(),
-        penimg.width, penimg.height, 32, 4*penimg.width, Color::R, Color::G, Color::B, Color::A);
-    penCursor.reset(SDL_CreateColorCursor(pensurf, int(penradius + 1.5), int(penradius + 1.5)));
-    SDL_FreeSurface(pensurf);
+    app->penCursor = platformCreateCursor(&penimg, int(penradius + 1.5), int(penradius + 1.5));
 
     Image eraserimg(int(2*eraserradius + 3), int(2*eraserradius + 3));
     Painter eraserpaint(Painter::PAINT_SW | Painter::NO_TEXT, &eraserimg);
@@ -86,12 +74,15 @@ void ScribbleArea::loadConfig(ScribbleConfig* _cfg)
     eraserpaint.setStrokeWidth(1);
     eraserpaint.drawPath(Path2D().addEllipse(eraserradius + 1, eraserradius + 1, eraserradius, eraserradius));
     eraserpaint.endFrame();
-    SDL_Surface* erasersurf = SDL_CreateRGBSurfaceFrom((void*)eraserimg.bytes(),
-        eraserimg.width, eraserimg.height, 32, 4*eraserimg.width, Color::R, Color::G, Color::B, Color::A);
-    eraseCursor.reset(SDL_CreateColorCursor(erasersurf, int(eraserradius + 1.5), int(eraserradius + 1.5)));
-    SDL_FreeSurface(erasersurf);
+    app->eraseCursor = platformCreateCursor(&eraserimg, int(eraserradius + 1.5), int(eraserradius + 1.5));
 
-    panCursor.reset(SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_HAND));
+    const SvgDocument* pandoc = SvgGui::useFile(":/icons/ic_menu_pan.svg");
+    Image panimg = SvgPainter::toImage(pandoc, std::ceil(pandoc->width().px()), std::ceil(pandoc->height().px()));
+    app->panCursor = platformCreateCursor(&panimg, panimg.width/2, panimg.height/2);
+
+    unsigned char blankdata[4] = {0,0,0,0};
+    Image blankimg = Image::fromPixels(1, 1, blankdata);
+    app->blankCursor = platformCreateCursor(&blankimg, 0, 0);
   }
 #endif
 #ifdef SCRIBBLE_IAP
@@ -757,7 +748,7 @@ void ScribbleArea::doPasteAt(Clipboard* clipboard, Point pos, PasteFlags flags)
   }
   // offset from existing selection, mainly to prevent exact overlap if paste is accidentily hit twice
   if(offsetexisting) {
-    Dim offset = MAX(MIN_PASTE_OFFSET, MAX(currPage->xruling(), currPage->yruling()));
+    Dim offset = std::max(MIN_PASTE_OFFSET, std::max(currPage->xruling(), currPage->yruling()));
     if(ABS(bbox.left + dr.x - selbbox.left) < MIN_PASTE_OFFSET && ABS(bbox.top + dr.y - selbbox.top) < MIN_PASTE_OFFSET) {
       dr.x += currPage->xruling() > 0 ? currPage->xruling() : offset;
       dr.y += currPage->yruling() > 0 ? currPage->yruling() : offset;
@@ -2432,18 +2423,18 @@ void ScribbleArea::doMotionEvent(const InputEvent& event, inputevent_t eventtype
 #if !PLATFORM_MOBILE
     // in the future, we will have custom cursors for other modes to support pen hover on iOS/Android
     if(cursorMode == CURSORMODE_HIDE || (drawCursor == 2 && (cursorMode == MODE_STROKE || cursorMode == MODE_ERASE))) {
-      SDL_ShowCursor(SDL_DISABLE);
+      platformSetCursor(app->blankCursor.get());  //SDL_ShowCursor(SDL_DISABLE);
     }
     else {
       if(cursorMode == MODE_PAN)
-        SDL_SetCursor(panCursor.get());
+        platformSetCursor(app->panCursor.get());
       else if(cursorMode == MODE_STROKE)
-        SDL_SetCursor(penCursor.get());
+        platformSetCursor(app->penCursor.get());
       else if(cursorMode == MODE_ERASE)
-        SDL_SetCursor(eraseCursor.get());
+        platformSetCursor(app->eraseCursor.get());
       else
-        SDL_SetCursor(SDL_GetDefaultCursor());
-      SDL_ShowCursor(SDL_ENABLE);
+        platformSetCursor(NULL);  //SDL_GetDefaultCursor());
+      //SDL_ShowCursor(SDL_ENABLE);
     }
 #endif
   }
@@ -2552,7 +2543,7 @@ void ScribbleArea::updateContentDim()
   maxOriginX = cfg->Float("horzBorder");
   if(maxOriginX <= 0 || viewMode == VIEWMODE_HORZ)  // disable for horz scroll - need room for ghost page
     maxOriginX = border * viewwidth;
-  //maxOriginX = MAX(maxOriginX, cfg->Float("panBorder")*preScale + 5);
+  //maxOriginX = std::max(maxOriginX, cfg->Float("panBorder")*preScale + 5);
   maxOriginY = border * viewheight;
   minOriginX = -contentWidth*mScale - maxOriginX + viewwidth;
   minOriginY = -contentHeight*mScale - maxOriginY + viewheight;
@@ -2586,9 +2577,11 @@ void ScribbleArea::drawWatermark(Painter* painter, Page* page, const Rect& dirty
 //  boundaries from some stuff being antialiased but other stuff not, non-pixel aligned boundaries, etc.
 void ScribbleArea::drawImage(Painter* painter, const Rect& dirty)
 {
-  // draw the gray background
+  // draw the gray background; not inverted if invert colors enabled (Painter XORs all colors w/ colorXorMask)
+  Color bgcolor = Color::fromArgb(cfg->Int("backgroundColor"));
+  bgcolor.color ^= painter->currState().colorXorMask;
   painter->setAntiAlias(false);
-  painter->fillRect(dirty, BACKGROUND_COLOR);
+  painter->fillRect(dirty, bgcolor);
   painter->setAntiAlias(true);
 
   // handle special case of dirty rect limited to current page

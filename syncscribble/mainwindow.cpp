@@ -365,11 +365,10 @@ void MainWindow::toggleClippings()
 
 void MainWindow::toggleFullscreen()
 {
-  bool fs = !(SDL_GetWindowFlags(sdlWindow) & SDL_WINDOW_FULLSCREEN);  // toggle
-  if(fs)
-    SDL_MaximizeWindow(sdlWindow);  // otherwise switches to some partial screen video mode!
-  SDL_SetWindowFullscreen(sdlWindow, fs ? SDL_WINDOW_FULLSCREEN : 0);
+  bool fs = !actionFullscreen->isChecked();  // toggle
+  platformSetFullscreen(fs);
   actionFullscreen->setChecked(fs);
+  ScribbleApp::cfg->set("fullscreen", fs);
 #if PLATFORM_IOS
   selectFirst("#ios-statusbar-bg")->setVisible(!fs);
 #endif
@@ -472,7 +471,7 @@ void MainWindow::orientationChanged()
     // this will only matter for initial call (before ScribbleAreas are created)
     scribbleAreaStatusInset.y = std::min(std::max(bottom, 6.0f), 18.0f);
   }
-  statusBarBG->setVisible(!(SDL_GetWindowFlags(sdlWindow) & SDL_WINDOW_FULLSCREEN));
+  statusBarBG->setVisible(!(actionFullscreen && actionFullscreen->isChecked()));
 #endif
 }
 
@@ -1299,19 +1298,6 @@ void MainWindow::setupActions()
   overflowMenu->addAction(actionPage_Setup);
   overflowMenu->addAction(actionInsert_Image);  // move to Document menu?
   overflowMenu->addAction(actionPreferences);
-
-#ifdef SCRIBBLE_TEST
-  Action* actionRunTests = createAction("actionRunTests", "Run Tests", "", "", SLOT(runTestUI("test")));
-  Action* actionSyncTests = createAction("actionSyncTests", "Sync Tests", "", "", SLOT(runTestUI("synctest")));
-  Action* actionPerfTests = createAction("actionPerfTests", "Performance Test", "", "", SLOT(runTestUI("perftest")));
-  Action* actionInputTests = createAction("actionInputTests", "Input Test", "", "", SLOT(runTestUI("inputtest")));
-  Menu* testmenu = createMenu("testMenu", "Testing", Menu::HORZ);
-  testmenu->addAction(actionRunTests);
-  testmenu->addAction(actionSyncTests);
-  testmenu->addAction(actionPerfTests);
-  testmenu->addAction(actionInputTests);
-  overflowMenu->addSubmenu("Testing", testmenu);
-#endif
 
   actionOverflow_Menu->setMenu(overflowMenu);
   // never hide overflow menu

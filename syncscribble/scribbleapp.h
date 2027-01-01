@@ -1,11 +1,12 @@
 #pragma once
 
 #include "pugixml.hpp"
-#include "ulib/painter.h"
+#include "usvg/painter.h"
 #include "ugui/widgets.h"
 #include "basics.h"
 #include "application.h"
 #include "scribblepen.h"
+#include "ugui/platforms/platformhttp.h"
 #if PLATFORM_ANDROID
 #include "android/androidhelper.h"
 #elif PLATFORM_IOS
@@ -29,7 +30,7 @@ struct UIDocStream : public MemStream
 #endif
 
 // enable update on Android now that we can't update on Google Play
-#define ENABLE_UPDATE !PLATFORM_IOS
+#define ENABLE_UPDATE (!PLATFORM_IOS && !PLATFORM_EMSCRIPTEN)
 
 class MainWindow;
 class ScribbleConfig;
@@ -44,7 +45,17 @@ class PenToolbar;
 class Selection;
 class Clipboard;
 class Page;
-struct Url;
+class SWBServerThread;
+class SyncCreateDialog;
+
+// whiteboard URL - see parseWhiteboard()
+struct Url {
+  std::string user;
+  std::string pass;
+  std::string host;
+  std::string path;
+  std::string query;
+};
 
 class ScribbleApp : public Application
 {
@@ -102,10 +113,9 @@ public:
   //void syncMessage(std::string msg, int level);
   // update check
   void updateCheck(bool userreq = true);
-#ifdef SCRIBBLE_TEST
-  std::string runTest(std::string runtype);
-  void runTestUI(std::string runtype);
-#endif
+  // set by WriteTest before creating ScribbleApp: use default config (never loaded or saved), use a private temp
+  //  folder, and stop init() before checking for updates or opening any documents
+  static bool testMode;
 
   ScribbleApp(int argc, char* argv[]);
   void init();
@@ -140,11 +150,19 @@ public:
   std::string runType;
   std::string argDoc;
   std::string outDoc;
+  std::string automationPath;
   bool isWindowActive = true;
   bool hasI18n = false;
   static Uint32 scribbleSDLEvent;
   enum scribbleSDLEventCode {INSERT_IMAGE=1, UPDATE_CHECK,
       STORAGE_PERMISSION, DISMISS_DIALOG, SIMULATE_PEN_BTN, IAP_COMPLETE, APP_SUSPEND};
+
+#if !PLATFORM_MOBILE
+  std::unique_ptr<PlatformCursor> penCursor;
+  std::unique_ptr<PlatformCursor> panCursor;
+  std::unique_ptr<PlatformCursor> eraseCursor;
+  std::unique_ptr<PlatformCursor> blankCursor;
+#endif
 
   ScribbleArea* activeArea() const { return mActiveArea; }
   ScribbleDoc* activeDoc() const;
@@ -179,6 +197,9 @@ public:
   static Dim getPreScale();
   static void getScreenPageDims(int* w, int* h);
   static bool openURL(const char* url);
+  const std::string& userAgent() const { return httpUserAgent; }
+  // shared HTTP(S) client (platform backend if available, otherwise plain HTTP)
+  HttpClient* httpClient();
 #if PLATFORM_ANDROID
   static bool hasAndroidPermission();
   static bool requestAndroidPermission();
@@ -235,15 +256,22 @@ private:
   static int updateThreadFn(void* _self);
 #endif
   // sync
+  static Url parseWhiteboard(std::string sharename);
   bool syncSignIn(const Url& baseurl);
-  std::string syncAPICall(const Url& baseurl, const std::string& route);
-  bool doSharedDoc(std::string host, std::string reply, bool master);
+  HttpResponse syncAPICall(const Url& baseurl, const std::string& route);
+  bool doSharedDoc(std::string host, const HttpResponse& reply, bool master);
 
   Toolbar* notifyBar = NULL;
   TextBox* notifyText = NULL;
   Timer* notifyTimer = NULL;
   Timer* autoSaveTimer = NULL;
+  std::shared_ptr<SWBServerThread> hostWhiteboardServer();
+  bool hostWhiteboard(SyncCreateDialog* dialog, const std::string& id, const std::string& query);
+  std::weak_ptr<SWBServerThread> hostedServer;  // see ScribbleSync::hostedServer
   std::string syncSession;  // session cookie
+  // HTTP Basic auth (for server behind reverse proxy): user and password hash (as sent in /v1/auth signature)
+  std::string syncAuthUser, syncAuthPass;
+  std::unique_ptr<HttpClient> m_httpClient;
 
   static const int volUpActions[];
   static const int volDnActions[];

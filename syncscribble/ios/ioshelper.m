@@ -1,31 +1,15 @@
 #import <UIKit/UIKit.h>
 #import <StoreKit/StoreKit.h>
 #include "ioshelper.h"
-#include "ugui/svggui_platform.h"  // for SDL and pen ids
+#include "ugui/svggui_platform.h"  // for SDL events
+#include "ugui/platforms/iosApp.h"
 
 static const char* kUTTypeJPEG = "public.jpeg";
 // #import <MobileCoreServices/MobileCoreServices.h>
 
-// w/ UIDocumentBrowser, SDL VC is no longer root (but still must be be used to present, e.g. image picker)
+// platform layer's (ugui/platforms/iosApp.mm) view controller; w/ UIDocumentBrowser, it is no longer root (but
+//  still must be be used to present, e.g. image picker)
 static UIViewController* sdlViewController = nil;
-static CFRunLoopRef mainRunLoop = NULL;
-
-void iosPumpEventsBlocking(void)
-{
-  if(!mainRunLoop)
-    mainRunLoop = CFRunLoopGetCurrent();
-  CFRunLoopRunInMode(kCFRunLoopDefaultMode, 100, TRUE);
-  //int result;
-  //do {
-  //  result = CFRunLoopRunInMode(kCFRunLoopDefaultMode, 10, TRUE);  // 10 seconds
-  //} while (result == kCFRunLoopRunTimedOut);
-}
-
-void iosWakeEventLoop(void)
-{
-  if(mainRunLoop)
-    CFRunLoopStop(mainRunLoop);
-}
 
 static void uiImagePicked(UIImage* image, BOOL isJpeg, int fromclip)
 {
@@ -304,116 +288,21 @@ int iosSafeAreaInsets(float* top, float* bottom)
   return 1;
 }
 
-// status bar color - for use with UIViewControllerBasedStatusBarAppearance = true in Info.plist
-
-#import "SDL/src/video/uikit/SDL_uikitviewcontroller.h"
-//@interface SDL_uikitviewcontroller(StatusBar) @end  ... doesn't seem to be necessary
-
-@implementation SDL_uikitviewcontroller(StatusBar)
-
-- (UIStatusBarStyle)preferredStatusBarStyle
+// show alert on the topmost view controller (document browser if no document is open)
+static void showDocAlert(NSString* title, NSString* msg)
 {
-  return UIStatusBarStyleLightContent;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    UIAlertController* alertController = [UIAlertController alertControllerWithTitle:title message:msg preferredStyle:UIAlertControllerStyleAlert];
+    [alertController addAction:[UIAlertAction actionWithTitle:@(_("OK")) style:UIAlertActionStyleCancel handler:nil]];
+    UIViewController* top = UIApplication.sharedApplication.delegate.window.rootViewController;
+    while(top.presentedViewController && !top.presentedViewController.isBeingDismissed)
+      top = top.presentedViewController;
+    [top presentViewController:alertController animated:YES completion:nil];
+  });
 }
 
-@end
-
-// touch input
-
-#import "SDL/src/video/uikit/SDL_uikitview.h"
-
-@implementation SDL_uikitview(Pencil)
-//static float prevForce = -1;
-
-- (void)sendTouchEvent:(UITouch *)touch ofType:(int)eventType forFinger:(size_t)fingerId
-{
-  SDL_TouchID touchId = touch.type == UITouchTypeStylus ? PenPointerPen : 1;
-  CGPoint pos = [touch preciseLocationInView:self];
-  // without % INT_MAX, ts gets clamped to INT_MAX and kinetic scroll breaks after ~24 days
-  int ts = (int)((long long)([touch timestamp]*1000.0 + 0.5) % INT_MAX);
-  // touch.force / touch.maximumPossibleForce? - force is normalized so that 1.0 is normal force but can
-  //  be greater than 1, while StrokeBuilder clamps pressure to 1
-  // ... for now, just divide by 2 since 0.5 is typical pressure on other platforms
-  float pressure = (touchId == PenPointerPen || touch.force > 0) ? (float)touch.force/2 : 1.0f;
-  // we'll use diameter instead of radius (closer to Windows, Android)
-  float w = 2*touch.majorRadius;
-
-  SDL_Event event = {0};
-  event.type = eventType;
-  event.tfinger.timestamp = ts;  //SDL_GetTicks();  // normally done by SDL_PushEvent()
-  event.tfinger.touchId = touchId;
-  event.tfinger.fingerId = touchId == PenPointerPen ? SDL_BUTTON_LMASK : (SDL_FingerID)fingerId;
-  event.tfinger.x = pos.x;
-  event.tfinger.y = pos.y;
-  // size of touch point
-  event.tfinger.dx = w;
-  event.tfinger.dy = w - 2*touch.majorRadiusTolerance;  // for now, Write just uses larger axis, so this has no effect
-  event.tfinger.pressure = pressure;
-  // PeepEvents bypasses gesture recognizer and event filters
-  SDL_PeepEvents(&event, 1, SDL_ADDEVENT, 0, 0);  //SDL_PushEvent(&event);
-  //const char* evname = eventType == SDL_FINGERDOWN ? "SDL_FINGERDOWN" : (eventType == SDL_FINGERUP ? "SDL_FINGERUP"
-  //    : (eventType == SVGGUI_FINGERCANCEL ? "SVGGUI_FINGERCANCEL" : "SDL_FINGERMOTION"));
-  //NSLog(@"%s touch: %f, %f; force %f; radius %f; time %d", evname, pos.x, pos.y, touch.force, touch.majorRadius, ts);
-}
-
-//- (void)touchesEstimatedPropertiesUpdated:(NSSet *)touches
-//{
-//  //if(waitForForceUpdate > 1)
-//  //  waitForForceUpdate = 1;
-//}
-
-- (void)touchesBegan:(NSSet *)touches withEvent:(UIEvent *)event
-{
-  for (UITouch* touch in touches)
-    [self sendTouchEvent:touch ofType:SDL_FINGERDOWN forFinger:(size_t)touch];
-}
-
-- (void)touchesEnded:(NSSet *)touches withEvent:(UIEvent *)event
-{
-  for (UITouch* touch in touches)
-    [self sendTouchEvent:touch ofType:SDL_FINGERUP forFinger:(size_t)touch];
-}
-
-- (void)touchesCancelled:(NSSet *)touches withEvent:(UIEvent *)event
-{
-  for (UITouch* touch in touches)
-    [self sendTouchEvent:touch ofType:SVGGUI_FINGERCANCEL forFinger:(size_t)touch];
-}
-
-- (void)touchesMoved:(NSSet *)touches withEvent:(UIEvent *)event
-{
-  for (UITouch* touch in touches) {
-    NSArray<UITouch*>* cTouches = [event coalescedTouchesForTouch:touch];
-    for (UITouch* cTouch in cTouches)
-      [self sendTouchEvent:cTouch ofType:SDL_FINGERMOTION forFinger:(size_t)touch];
-  }
-}
-
-// TODO: try this once we upgrade xcode for iOS 13.4+
-// ref: https://github.com/utmapp/UTM/issues/223 and linked PR
-// UIPanGestureRecognizer is apparently the only way to get magic keyboard touchpad scroll events
-// alternative approach would be to send locationInView as mouse motion events, and force mouse mode to pan
-/*- (IBAction)gestureScroll:(UIPanGestureRecognizer *)sender API_AVAILABLE(ios(13.4))
-{
-  //CGPoint pos = [sender locationInView:sender.view];
-  //CGPoint velocity = [sender velocityInView:sender.view];
-  static CGPoint dr0;
-  CGPoint dr = [sender translationInView:sender.view];
-  if (sender.state == UIGestureRecognizerStateBegan) dr0 = {0,0};
-
-  SDL_Event event = {0};
-  event.type = SDL_MOUSEWHEEL;
-  event.wheel.timestamp = SDL_GetTicks();  // gesture recognizer doesn't provide timestamp?
-  event.wheel.windowID = 0;
-  event.wheel.which = 0;  //SDL_TOUCH_MOUSEID;
-  event.wheel.x = dr.x - dr0.x;
-  event.wheel.y = dr.y - dr0.y;
-  event.wheel.direction = SDL_MOUSEWHEEL_NORMAL;
-  SDL_PeepEvents(&event, 1, SDL_ADDEVENT, 0, 0);
-  dr0 = dr;
-}*/
-
-@end
+// status bar color (UIViewControllerBasedStatusBarAppearance = true in Info.plist) is set in
+//  initDocumentBrowser(); touch input is handled by platform layer
 
 // WriteDocument : UIDocument
 
@@ -426,6 +315,7 @@ int iosSafeAreaInsets(float* top, float* bottom)
 //@property NSData* saveData;
 @property UIImage* thumbnail;
 @property long docTag;
+@property BOOL errorShown;
 
 @end
 
@@ -483,6 +373,21 @@ int iosSafeAreaInsets(float* top, float* bottom)
     return @{NSURLHasHiddenExtensionKey: @(YES)};
   return @{NSURLHasHiddenExtensionKey: @(YES),
       NSURLThumbnailDictionaryKey: @{NSThumbnail1024x1024SizeKey: self.thumbnail}};
+}
+
+// UIDocument calls this for errors reading or saving (incl. autosave and save on close); default
+//  implementation just logs, so changes could be lost without the user knowing
+- (void)handleError:(NSError*)error userInteractionPermitted:(BOOL)userInteractionPermitted
+{
+  NSLog(@"WriteDocument error for %@: %@", self.fileURL, error);
+  if(!self.errorShown) {
+    self.errorShown = YES;  // only show once per document to avoid repeated alerts from autosave retries
+    NSString* name = self.fileURL.lastPathComponent ?: @"";
+    NSString* msg = [NSString stringWithFormat:@"%@\n\n%@\n\n%@", name, error.localizedDescription,
+        @(_("Recent changes may not have been saved."))];
+    showDocAlert(@(_("Document error")), msg);
+  }
+  [self finishedHandlingError:error recovered:NO];
 }
 
 - (void)setBuffer:(void*)data length:(size_t)len
@@ -547,7 +452,16 @@ int iosSafeAreaInsets(float* top, float* bottom)
     if(!([title hasSuffix:@".svgz"] || [title hasSuffix:@".svg"] || [title hasSuffix:@".htm"] || [title hasSuffix:@".html"]))
       filePath = [filePath stringByAppendingPathExtension:@(getCfgString("docFileExt", "svgz"))];
     NSURL* url = [NSURL fileURLWithPath:filePath];
-    NSData* data = [@"" dataUsingEncoding:NSUTF8StringEncoding];
+    // new documents are created w/ an empty Write container (loaded like an empty file, i.e. LOAD_EMPTYDOC)
+    //  instead of an empty file, since OneDrive (iPadOS 26) fails to upload empty files ("Upload Error")
+    // gzip (mtime = 0) of <svg id="write-document"></svg>
+    static const uint8_t emptySvgz[] = { 0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0xb3, 0x29,
+        0x2e, 0x4b, 0x57, 0xc8, 0x4c, 0xb1, 0x55, 0x2a, 0x2f, 0xca, 0x2c, 0x49, 0xd5, 0x4d, 0xc9, 0x4f, 0x2e, 0xcd,
+        0x4d, 0xcd, 0x2b, 0x51, 0xb2, 0xb3, 0xd1, 0x07, 0xca, 0xd8, 0x01, 0x00, 0xea, 0xf0, 0xc5, 0xdb, 0x1f, 0x00,
+        0x00, 0x00 };
+    NSData* data = [filePath hasSuffix:@".svgz"] ? [NSData dataWithBytes:emptySvgz length:sizeof(emptySvgz)]
+        : [filePath hasSuffix:@".svg"] ? [@"<svg id=\"write-document\"></svg>" dataUsingEncoding:NSUTF8StringEncoding]
+        : [@"" dataUsingEncoding:NSUTF8StringEncoding];
     if([title length] > 0 && url && [data writeToURL:url atomically:NO] == YES)
       importHandler(url, UIDocumentBrowserImportModeMove);
     else
@@ -576,13 +490,27 @@ int iosSafeAreaInsets(float* top, float* bottom)
     [self presentDocumentAtURL:sourceURL];
 }
 
+// OneDrive (iPadOS 26) gives a just-created document a placeholder URL (".../File Provider Storage/temp|n|UUID/file")
+//  which doesn't exist on disk until the upload completes and never resolves to the uploaded item's URL, so
+//  opening it gives an unsaved "Untitled" document; instead, user must open new doc after upload completes
+static BOOL isPlaceholderURL(NSURL* url) { return [url.path containsString:@"/File Provider Storage/temp|"]; }
+
 - (void)documentBrowser:(UIDocumentBrowserViewController *)controller didImportDocumentAtURL:(NSURL *)sourceURL toDestinationURL:(NSURL *)destinationURL {
+  if(isPlaceholderURL(destinationURL)) {
+    NSLog(@"Not opening placeholder URL for new document: %@", destinationURL);
+    showDocAlert(@(_("Document created")),
+        @(_("The new document is being uploaded. Open it from this folder once the upload finishes.")));
+    return;
+  }
   // Present the Document View Controller for the newly created document
   [self presentDocumentAtURL:destinationURL];
 }
 
 - (void)documentBrowser:(UIDocumentBrowserViewController *)controller failedToImportDocumentAtURL:(NSURL *)documentURL error:(NSError * _Nullable)error {
-  // Make sure to handle the failed import appropriately, e.g., by presenting an error message to the user.
+  // also called w/ error = nil if document creation is cancelled (importHandler(nil, ...))
+  NSLog(@"Failed to create document %@: %@", documentURL, error);
+  if(error && !([error.domain isEqualToString:NSCocoaErrorDomain] && error.code == NSUserCancelledError))
+    showDocAlert(@(_("Error creating document")), error.localizedDescription ?: @"");
 }
 
 - (void)presentDocumentAtURL:(NSURL *)documentURL
@@ -608,23 +536,14 @@ int iosSafeAreaInsets(float* top, float* bottom)
 
 @end
 
-// opening "dropped" files
-#import "SDL/src/video/uikit/SDL_uikitappdelegate.h"
-
-@interface SDLUIKitDelegate(Drop)
-
-- (BOOL)application:(UIApplication *)app openURL:(NSURL *)url options:(NSDictionary<UIApplicationOpenURLOptionsKey,id> *)options;
-
-@end
-
-@implementation SDLUIKitDelegate(Drop)
-
-- (BOOL)application:(UIApplication *)app openURL:(NSURL *)url options:(NSDictionary<UIApplicationOpenURLOptionsKey,id> *)options
+// opening "dropped" files - application:openURL:options: handler (registered in initDocumentBrowser)
+static int openURLHandler(void* nsurl)
 {
+  NSURL* url = (__bridge NSURL*)nsurl;
   if(!url.isFileURL)
-    return NO;
+    return 0;
   // What is the point of this? Can't we just create UIDocument directly?
-  DocumentBrowser* docBrowser = (DocumentBrowser*)self.window.rootViewController;
+  DocumentBrowser* docBrowser = (DocumentBrowser*)UIApplication.sharedApplication.delegate.window.rootViewController;
   if(docBrowser.presentedViewController)
     [docBrowser.presentedViewController dismissViewControllerAnimated:NO completion:nil];
   [docBrowser revealDocumentAtURL:url importIfNeeded:YES completion:^(NSURL* _Nullable revealedURL, NSError* _Nullable error) {
@@ -636,10 +555,8 @@ int iosSafeAreaInsets(float* top, float* bottom)
     if(revealedURL && !error && !docBrowser.presentedViewController)
       [docBrowser presentDocumentAtURL:revealedURL];
   }];
-  return YES;
+  return 1;
 }
-
-@end
 
 // Document picker for insert doc
 @interface DocumentPicker : UIDocumentPickerViewController
@@ -739,9 +656,10 @@ void initDocumentBrowser(const char* bkmkBase64)
 {
   DocumentBrowser* browser = [[DocumentBrowser alloc] initForOpeningFilesWithContentTypes:@[@"public.svg-image"]];
   UIWindow* sdlUIWindow = UIApplication.sharedApplication.delegate.window;
-  sdlViewController = sdlUIWindow.rootViewController;
+  sdlViewController = (__bridge UIViewController*)iosPlatform_viewController();
   sdlUIWindow.rootViewController = nil;
   sdlUIWindow.rootViewController = browser;
+  iosPlatform_setStatusBarStyle(1);  // light content
   // fullscreen was the default prior to iOS 13
   sdlViewController.modalPresentationStyle = UIModalPresentationFullScreen;
   // "Create Document"
@@ -803,6 +721,9 @@ void initDocumentBrowser(const char* bkmkBase64)
         [browser presentDocumentAtURL:url];
     }
   }
+
+  // opening files from other apps; set last since any URL received at launch is handled immediately
+  iosPlatform_setOpenURLHandler(openURLHandler);
 }
 
 void showDocumentBrowser()
@@ -814,7 +735,15 @@ void showDocumentBrowser()
 void iosCloseDocument(void* _doc)
 {
   WriteDocument* doc = (__bridge_transfer WriteDocument*)_doc;
-  [doc closeWithCompletionHandler:nil];
+  [doc closeWithCompletionHandler:^(BOOL success) {
+    // handleError: is normally called first and shows the alert; this is a fallback
+    if(!success && !doc.errorShown) {
+      doc.errorShown = YES;
+      NSLog(@"WriteDocument close failed for %@", doc.fileURL);
+      showDocAlert(@(_("Error saving document")), [NSString stringWithFormat:@"%@\n\n%@",
+          doc.fileURL.lastPathComponent ?: @"", @(_("Recent changes may not have been saved."))]);
+    }
+  }];
 }
 
 void iosSaveDocument(void* _doc, void* data, int len)

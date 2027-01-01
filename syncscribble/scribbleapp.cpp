@@ -2,6 +2,8 @@
 #include <time.h>
 
 #include "scribbleapp.h"
+#include <mutex>
+#include <condition_variable>
 #include "application.h"
 #include "basics.h"
 #include "mainwindow.h"
@@ -20,13 +22,14 @@
 #include "usvg/pdfwriter.h"
 #include "ulib/unet.h"
 #include "usvg/svgparser.h"
+#include "ugui/svggui_util.h"
 #if PLATFORM_WIN
 #include "windows/winhelper.h"
 #include <shellapi.h>  // for ShellExecute for openUrl
 #elif PLATFORM_OSX
 #include "macos/macoshelper.h"
 #elif PLATFORM_LINUX
-#include "linux/linuxtablet.h"
+static void clipboardFromBuffer(const unsigned char* buff, size_t len, const char* mimeType);
 #endif
 
 ScribbleApp* ScribbleApp::app = NULL;
@@ -34,6 +37,7 @@ MainWindow* ScribbleApp::win = NULL;
 ScribbleConfig* ScribbleApp::cfg = NULL;
 Dialog* ScribbleApp::currDialog = NULL;
 Uint32 ScribbleApp::scribbleSDLEvent = 0;
+bool ScribbleApp::testMode = false;
 
 ScribbleApp::ScribbleApp(int argc, char* argv[])
 {
@@ -118,10 +122,18 @@ ScribbleApp::ScribbleApp(int argc, char* argv[])
     AndroidHelper::rawResourceToFile("DroidSansFallback.ttf", fallbackFont.c_str());
   }
 #endif
+  if(testMode) {
+    // private temp folder, since ~ScribbleApp() deletes tempPath (possibly in use by a running instance of Write)
+    tempPath = FSPath(tempPath, fstring("test-%d/", int(mSecSinceEpoch() % 1000000))).c_str();
+    savedPath = FSPath(tempPath, "saved/").c_str();
+    cfgFile.clear();
+    disableConfigSave = true;
+  }
   createPath(tempPath.c_str());
 
   cfg = new ScribbleConfig;
-  if(!cfg->loadConfigFile(cfgFile.c_str())) {
+  if(testMode) {}  // use default config
+  else if(!cfg->loadConfigFile(cfgFile.c_str())) {
 #if PLATFORM_DESKTOP
     if(!createPath(FSPath(cfgFile).parent().c_str()))
       cfgFile = FSPath(basepath, "write.xml").c_str();
@@ -156,8 +168,8 @@ ScribbleApp::ScribbleApp(int argc, char* argv[])
           finish();  // exit immediately
         else if(arg == "out" && ii+1 < argc)
           outDoc = argv[++ii];
-        else if(arg.endsWith("test"))
-          runType = arg.toString();
+        else if(arg == "automation" && ii+1 < argc)
+          automationPath = argv[++ii];
         else if(ii+1 < argc && argv[ii+1][0] != '-') {  // support space instead of '=' between arg and value
           disableConfigSave = true;
           cfg->setConfigValue(arg.data(), argv[++ii]);
@@ -212,9 +224,11 @@ void ScribbleApp::init()
   //  }
   //}
 #endif
-  // keep screen on
-  cfg->Bool("keepScreenOn") ? SDL_DisableScreenSaver() : SDL_EnableScreenSaver();
-  //AndroidHelper::doAction(A_KEEP_SCREEN_ON);
+  // keep screen on (mobile only - pref is not shown on desktop and platformKeepScreenOn() is a no-op there)
+#if PLATFORM_MOBILE
+  if(cfg->Bool("keepScreenOn"))
+    platformKeepScreenOn(true);
+#endif
 
   // setup page sizes on first run
   if(cfg->Float("pageWidth") == 0) {
@@ -222,7 +236,7 @@ void ScribbleApp::init()
     getScreenPageDims(&w, &h);
     cfg->set("pageWidth", Dim(w));
     cfg->set("pageHeight", Dim(h));
-    cfg->set("marginLeft", Dim(MIN(100, w/7)));
+    cfg->set("marginLeft", Dim(std::min(100, w/7)));
   }
 
   // memory limit
@@ -256,6 +270,8 @@ void ScribbleApp::init()
   win->setupUI(this);
   // add window to SvgGui
   gui->showWindow(win, NULL, false);
+  if(!PLATFORM_MOBILE && cfg->Bool("fullscreen"))
+    win->toggleFullscreen();
 
   penToolbar = static_cast<PenToolbar*>(win->penToolbarAutoAdj->contents);
   penToolbar->onChanged = [this](int c){ penChanged(c); };
@@ -282,20 +298,15 @@ void ScribbleApp::init()
   onLoadFile("");  // this will call populateRecentFiles();
   //scribbleDoc->activeArea->setFocus();
 
+  // WriteTest: tests create their own documents
+  if(testMode)
+    return;
+
   // update check
 #if ENABLE_UPDATE
   if(cfg->Bool("updateCheck")
       && cfg->Int("lastUpdateCheck") + cfg->Int("updateCheckInterval") < int(mSecSinceEpoch()/1000))
     updateCheck(false);
-#endif
-
-  // testing
-#ifdef SCRIBBLE_TEST
-  if(StringRef(runType).endsWith("test")) {
-    SCRIBBLE_LOG(runTest(runType).c_str());
-    finish();
-    return;
-  }
 #endif
 
   // clear temp folder
@@ -336,7 +347,9 @@ void ScribbleApp::init()
 #endif
 
   if(!argDoc.empty()) {
-    if(StringRef(argDoc).startsWith("swb://")) {
+    // http(s) URL is a whiteboard link (base URL + whiteboard id) - see parseWhiteboard()
+    std::string lower = toLower(argDoc);
+    if(StringRef(lower).startsWith("swb://") || StringRef(lower).startsWith("http://") || StringRef(lower).startsWith("https://")) {
       if(!openSharedDoc(argDoc)) {
         showNotify(fstring(_("\"%s\" could not be opened."), argDoc.c_str()), 2);
         PLATFORM_LOG("Error opening whiteboard link %s\n", argDoc.c_str());
@@ -351,8 +364,9 @@ void ScribbleApp::init()
     else {
       // don't use doOpenDocument() because it will display dialog on error
       // use argInfo instead of argDoc because relative path causes lots of problems
+      // LOAD_EMPTYDOC (existing empty file, e.g. created by file manager) opens as new doc w/ one blank page
       Document::loadresult_t res = activeDoc()->openDocument(argInfo.c_str());
-      if(res != Document::LOAD_FATAL && res != Document::LOAD_EMPTYDOC) {
+      if(res != Document::LOAD_FATAL) {
         onLoadFile(activeDoc()->fileName());
         if(!outDoc.empty()) {
           FSPath outinfo(outDoc);
@@ -568,23 +582,18 @@ bool ScribbleApp::closeSplit()
 
 /// Event handling ///
 
-// NOTE: this is called from sdlEventHandler on Android since it is not safe to save document on UI thread
-//  w/o sync w/ SDL_main thread, which could be modifying document
-// return 0 to prevent event from being added to queue for normal processing, 1 otherwise
+// app lifecycle events - called from sdlEventHandler (i.e. on app thread; platform layer waits for
+//  SDL_APP_WILLENTERBACKGROUND to be processed before allowing app to be suspended)
+// return 0 if event fully handled, 1 for normal processing by sdlEventHandler
 int ScribbleApp::sdlEventFilter(SDL_Event* event)
 {
   switch (event->type) {
   case SDL_APP_TERMINATING:
     // note that we expect SDL_APP_WILLENTERBACKGROUND will always be sent before SDL_APP_TERMINATING
-    return PLATFORM_ANDROID ? 1 : 0;  // handle on our thread on Android (call finish())
+    return PLATFORM_ANDROID ? 1 : 0;  // call finish() in sdlEventHandler
   case SDL_APP_LOWMEMORY:
   case SDL_APP_WILLENTERBACKGROUND:
-#if PLATFORM_ANDROID
-    SvgGui::pushUserEvent(scribbleSDLEvent, APP_SUSPEND);
-    saveSem.wait();
-#else
     appSuspending();
-#endif
     return 0;
   case SDL_APP_DIDENTERBACKGROUND:
     Application::isSuspended = true;
@@ -638,6 +647,8 @@ static int systemClipboardSerial()
 // main event dispatcher
 bool ScribbleApp::sdlEventHandler(SDL_Event* event)
 {
+  if(event->type >= SDL_APP_TERMINATING && event->type <= SDL_APP_DIDENTERFOREGROUND && !sdlEventFilter(event))
+    return true;
   switch(event->type) {
   case SDL_QUIT:
     maybeQuit();
@@ -1043,13 +1054,9 @@ void ScribbleApp::dropEvent(SDL_Event* event)
       SvgDocument* svgdoc = SvgParser().parseFile(fileinfo.c_str());
       Clipboard* clip = svgdoc ? importExternalDoc(svgdoc) : NULL;
       if(clip) {
-        // can we get drop event on Android?  if so, how to handle this?
-        int x, y, x0, y0;
-        SDL_GetGlobalMouseState(&x, &y);
-        SDL_GetWindowPosition(win->sdlWindow, &x0, &y0);
         // offset.isNan() selects PasteCenter instead of PasteOrigin
         clip->content->addClass("external");
-        activeArea()->clipboardDropped(clip, Point(x - x0, y - y0)*gui->inputScale, Point(NaN, NaN));
+        activeArea()->clipboardDropped(clip, gui->prevFingerPos, Point(NaN, NaN));
         delete clip;
         return;
       }
@@ -1115,8 +1122,9 @@ void ScribbleApp::loadClipboard()
 #endif
 
 #if PLATFORM_LINUX
-  // SDL_GetClipboardText on Linux doesn't support INCR, so fails w/ large amounts of text
-  requestClipboard(win->sdlWindow);  // async, so will set clipboard when contents are ready
+  // X11 clipboard is async, so clipboard is set when contents are ready; SVG preferred over PNG so vector content
+  //  is kept (e.g. pasting from another Write window or Inkscape), then PNG (e.g. screenshots), then text (incl. SVG)
+  platformRequestClipboard({"image/svg+xml", "image/png", "text/plain"}, clipboardFromBuffer);
 #else
   const char* clipText = SDL_GetClipboardText();
   if(clipText && clipText[0])
@@ -1151,6 +1159,35 @@ void ScribbleApp::loadClipboardText(const char* clipText, size_t len)
   }
 }
 
+#if PLATFORM_LINUX
+// render clipboard SVG to PNG w/ transparent background, for pasting into other apps (issue #30); empty on error
+static std::string clipboardSvgToPng(const std::string& svg)
+{
+  std::unique_ptr<SvgDocument> doc(SvgParser().parseString(svg.data(), svg.size()));
+  if(!doc)
+    return "";
+  Rect bbox = doc->bounds().pad(2);  // pad for antialiasing
+  if(!bbox.isValid())
+    return "";
+  // 2 px per unit (Write uses 150 DPI as reference, so 300 DPI), up to 4096 px on longest side
+  Dim scale = std::min(Dim(2), 4096/std::max(bbox.width(), bbox.height()));
+  int w = int(std::ceil(bbox.width()*scale)), h = int(std::ceil(bbox.height()*scale));
+  if(w <= 0 || h <= 0)
+    return "";
+  Image img(w, h, Image::PNG);  // initialized to transparent
+  Painter painter(Painter::PAINT_SW | Painter::SRGB_AWARE, &img);
+  painter.setBackgroundColor(Color::INVALID_COLOR);  // keep transparent background
+  painter.beginFrame();
+  painter.scale(scale);
+  painter.translate(-bbox.left, -bbox.top);
+  painter.setsRGBAdjAlpha(true);  // as for page images
+  SvgPainter(&painter).drawNode(doc.get());
+  painter.endFrame();
+  auto png = img.encodePNG();
+  return std::string((const char*)png.data(), png.size());
+}
+#endif
+
 // called when main window loses focus
 bool ScribbleApp::storeClipboard()
 {
@@ -1158,7 +1195,14 @@ bool ScribbleApp::storeClipboard()
     return false;
   std::ostringstream ss;
   clipboard->saveSVG(ss);
+#if PLATFORM_LINUX
+  // offered as text, SVG, and PNG (rendered only if requested, e.g. to paste into image editor or notes app)
+  std::string svg = ss.str();
+  platformSetClipboard(svg.c_str(), {{"image/svg+xml", [svg](){ return svg; }},
+      {"image/png", [svg](){ return clipboardSvgToPng(svg); }}});
+#else
   SDL_SetClipboardText(ss.str().c_str());
+#endif
   newClipboard = false;
   clipboardExternal = false;
   clipboardSerial = systemClipboardSerial();
@@ -1304,12 +1348,8 @@ void ScribbleApp::getScreenPageDims(int* w, int* h)
 //  int screenw = androiddims >> 16;
 //  int screenh = androiddims & 0x0000FFFF;
 //#else
-  SDL_Rect r;
-#if PLATFORM_IOS
-  SDL_GL_GetDrawableSize(sdlWindow, &r.w, &r.h);
-#else
-  SDL_GetDisplayBounds(std::max(0, SDL_GetWindowDisplayIndex(sdlWindow)), &r);  // or SDL_GetDisplayUsableBounds
-#endif
+  SDL_Rect r = {0, 0, 0, 0};
+  SDL_GetDisplayBounds(SDL_GetWindowDisplayIndex(sdlWindow), &r);  // or SDL_GetDisplayUsableBounds
   // 0,0 page size causes problems (e.g. errors loading doc)
   r.w = std::max(200, r.w);
   r.h = std::max(200, r.h);
@@ -1844,19 +1884,29 @@ bool ScribbleApp::checkExtModified(ScribbleDoc* doc)
 #if PLATFORM_IOS || PLATFORM_EMSCRIPTEN
   return false;
 #else
+  // autosave or app suspend saved our version to new file because of external modification (see
+  //  ScribbleDoc::saveDocument())
+  if(!doc->conflictSavedTo.empty()) {
+    std::string msg = fstring(_("%s has been modified outside Write, so your changes have been saved to %s."),
+        docShortName(doc->conflictOrigFile).c_str(), docShortName(doc->conflictSavedTo).c_str());
+    doc->conflictOrigFile.clear();
+    doc->conflictSavedTo.clear();
+    setActiveArea(doc->activeArea);
+    messageBox(Warning, _("Changes saved to new file"), msg);
+  }
   std::string filename = doc->fileName();
-  if(filename.empty() || doc->fileLastMod == 0 || !cfg->Bool("warnExtModified"))
+  if(filename.empty() || doc->extModWarned || !cfg->Bool("warnExtModified"))
     return false;
-  const Timestamp lastmod = getFileMTime(filename.c_str());
-  if(lastmod == doc->fileLastMod)
+  ScribbleDoc::FileState filestate = doc->checkFile();
+  if(filestate == ScribbleDoc::FILE_UNCHANGED)
     return false;
-  doc->fileLastMod = 0;  // prevent additional alerts until document is saved or reloaded
+  doc->extModWarned = true;  // prevent additional alerts until document is saved or reloaded
 
   setActiveArea(doc->activeArea);
   // just reload if our version isn't modified
   if(!doc->isModified()) {
     // assume external deletion was intentional
-    if(!FSPath(filename).exists()) {
+    if(filestate == ScribbleDoc::FILE_DELETED) {
       doNewDocument();
       return true;
     }
@@ -1901,6 +1951,7 @@ bool ScribbleApp::doSave(ScribbleDoc* doc)
 {
   if(!doc->fileName()[0])
     return false;
+  doc->extModWarned = false;  // explicit save: always prompt if file was modified externally
   if(checkExtModified(doc))
     return true;
   if(doc->saveDocument())
@@ -1997,9 +2048,9 @@ void ScribbleApp::populateRecentFiles()
   if(!win->menuRecent_Files)
     return;
 
-  SDL_Rect screenrect;
-  SDL_GetDisplayBounds(std::max(0, SDL_GetWindowDisplayIndex(sdlWindow)), &screenrect);  // or SDL_GetDisplayUsableBounds
-  int maxwidth = 0.75*MIN(screenrect.w, screenrect.h);
+  SDL_Rect screenrect = {0, 0, 1080, 1080};
+  SDL_GetDisplayBounds(SDL_GetWindowDisplayIndex(sdlWindow), &screenrect);  // or SDL_GetDisplayUsableBounds
+  int maxwidth = 0.75*std::min(screenrect.w, screenrect.h);
   for(size_t ii = 0; ii < recentDocs.size(); ++ii) {
     if(recentFileActions.size() <= ii) {
       // should we use MainWindow::createAction instead?
@@ -2086,15 +2137,16 @@ void imagePicked(const void* data, int len, int fromclip)
 }
 #endif
 
-// used for linux clipboard
-extern "C" { void clipboardFromBuffer(const unsigned char* buff, size_t len, int is_image); }
-void clipboardFromBuffer(const unsigned char* buff, size_t len, int is_image)
+#if PLATFORM_LINUX
+// clipboard contents from another app (platformRequestClipboard())
+static void clipboardFromBuffer(const unsigned char* buff, size_t len, const char* mimeType)
 {
-  if(is_image)
+  if(strcmp(mimeType, "image/png") == 0)
     ScribbleApp::app->insertImage(Image::decodeBuffer(buff, len), true);  // fromintent = true to set clipboard
-  else
+  else  // SVG or text
     ScribbleApp::app->loadClipboardText((const char*)buff, len);
 }
+#endif
 
 /// PDF export ///
 
@@ -2131,7 +2183,7 @@ void ScribbleApp::exportPDF()
   activeDoc()->checkAndClearErrors(true);  // clear errors so document can be saved
   writePDF(strm);
   std::string str = strm.str();
-  jsSaveFile("Untitled.pdf", str.data(), str.size());
+  jsSaveFile("Untitled.pdf", (void*)str.data(), int(str.size()));
 }
 #else
 void ScribbleApp::exportPDF()
@@ -2329,7 +2381,7 @@ void ScribbleApp::updateNotify(const char* msg, int level)
   if(userUpdateReq)
     messageBox(level == 0 ? Info : Warning, _("Update Check"), msg);
   //userUpdateReq = false;
-#ifdef SCRIBBLE_TEST
+#if IS_DEBUG
   SCRIBBLE_LOG("Update Check: %s\n", msg);
 #endif
 }
@@ -2378,52 +2430,67 @@ void ScribbleApp::updateInfoReceived(char* updateData)
 
 /// Shared whiteboard
 #include "syncdialog.h"
+#include "swbserver.h"
 
 #define MD5_IMPLEMENTATION
 #include "ulib/md5.h"
 
-struct Url {
-  std::string user;
-  std::string pass;
-  std::string host;
-  std::string path;
-  std::string query;
-};
-
-// SWB url string: [user[:pass]@][server[:port]/]whiteboard_id[?query params]
+// SWB url string: [swb://][user[:pass]@][server[:port]/]whiteboard_id[?query params], or
+//  http[s]://[user[:pass]@]server[:port][/path]/whiteboard_id[?query params] (e.g. for server behind reverse
+//  proxy) - host is then the base URL (scheme, server, port, and path, w/o trailing '/'), used as is by
+//  ScribbleSync::httpBaseUrl()
 // we allow SWB login in HTTP credential format, but we don't actually send as HTTP credentials (insecure)
-static Url parseWhiteboard(std::string sharename)
+Url ScribbleApp::parseWhiteboard(std::string sharename)
 {
   Url url;
-  if(sharename.compare(0, 6, "swb://") == 0)
+  std::string scheme;
+  std::string lower = toLower(sharename.substr(0, 8));
+  if(lower.compare(0, 6, "swb://") == 0)
     sharename = sharename.substr(6);
+  else if(lower.compare(0, 7, "http://") == 0 || lower.compare(0, 8, "https://") == 0) {
+    size_t sep = sharename.find("://") + 3;
+    scheme = lower.substr(0, sep);
+    sharename = sharename.substr(sep);
+  }
+  if(!scheme.empty()) {
+    size_t frag = sharename.find('#');
+    if(frag != std::string::npos)
+      sharename.resize(frag);
+  }
+  size_t qmark = sharename.find('?');
+  if(qmark != std::string::npos) {
+    url.query = sharename.substr(qmark+1);
+    sharename.resize(qmark);
+  }
+  // credentials can only be in server part
   size_t atsym = sharename.find('@');
-  if(atsym != std::string::npos) {
+  if(atsym != std::string::npos && atsym < sharename.find('/')) {
     size_t colon = sharename.find(':');
     if(colon != std::string::npos && colon < atsym) {
-      url.pass = sharename.substr(colon + 1, atsym - colon);
+      url.pass = sharename.substr(colon + 1, atsym - colon - 1);
       url.user = sharename.substr(0, colon);
     }
     else
       url.user = sharename.substr(0, atsym);
     sharename.substr(atsym+1).swap(sharename);
   }
-  size_t slash = sharename.find('/');
+  // whiteboard id can't contain '/', so for URL, everything before last '/' is base URL
+  size_t slash = scheme.empty() ? sharename.find('/') : sharename.rfind('/');
   if(slash != std::string::npos) {
-    url.host = sharename.substr(0, slash);
+    url.host = scheme + sharename.substr(0, slash);
     sharename.substr(slash+1).swap(sharename);
+  }
+  else if(!scheme.empty()) {
+    url.host = scheme + sharename;  // no whiteboard id
+    sharename.clear();
   }
   else
     url.host = ScribbleApp::cfg->String("syncServer");
   if(url.host.empty())
     url.host = "www.styluslabs.com";
-  size_t qmark = sharename.find('?');
-  if(qmark != std::string::npos) {
-    url.query = sharename.substr(qmark+1);
-    url.path = sharename.substr(0, qmark);
-  }
-  else
-    url.path = sharename;
+  while(url.host.size() > 1 && url.host.back() == '/')
+    url.host.pop_back();
+  url.path = sharename;
   return url;
 }
 
@@ -2449,7 +2516,8 @@ void ScribbleApp::shareDocument()
   std::string titlein = FSPath(activeDoc()->fileName()).baseName();
   // show link to styluslabs.com/share if no server or user saved
   bool showLink = !cfg->String("syncServer")[0] && !cfg->String("syncUser", "")[0];
-  SyncCreateDialog dialog(toLower(randomStr(6)).c_str(), titlein.c_str(), showLink);
+  bool canHost = !PLATFORM_EMSCRIPTEN;  // no listening sockets in browser
+  SyncCreateDialog dialog(toLower(randomStr(6)).c_str(), titlein.c_str(), showLink, canHost, cfg->Bool("syncHostLocal"));
   for(;;) {
     if(execDialog(&dialog) != Dialog::ACCEPTED)
       return;
@@ -2464,12 +2532,77 @@ void ScribbleApp::shareDocument()
       query += "&rxonly=1";
     if(!url.query.empty())
       query.append("&").append(url.query);
+    if(canHost)
+      cfg->set("syncHostLocal", dialog.hostLocal());
+    if(dialog.hostLocal()) {
+      if(hostWhiteboard(&dialog, url.path, query))
+        return;
+      continue;  // error message set by hostWhiteboard()
+    }
     if(!syncSignIn(url))
       return;
     if(doSharedDoc(url.host, syncAPICall(url, "/v1/createswb?name=" + url.path + query), true))
       return;
     dialog.setMessage(_("Error creating whiteboard"));  // try again
   }
+}
+
+// whiteboard server in this process, shared by all whiteboards hosted on this device; stopped when last such
+//  whiteboard is closed (see ScribbleSync::hostedServer)
+std::shared_ptr<SWBServerThread> ScribbleApp::hostWhiteboardServer()
+{
+  std::shared_ptr<SWBServerThread> server = hostedServer.lock();
+  if(!server) {
+    SWBServerOptions opts;  // all interfaces, port 7000 (or free port if in use), no authentication
+    opts.logLevel = 1;  // warnings
+    opts.logFn = [](int level, const std::string& msg){ SCRIBBLE_LOG("Whiteboard server: %s\n", msg.c_str()); };
+    server = SWBServerThread::start(opts);
+    hostedServer = server;
+  }
+  return server;
+}
+
+// session id from /v1/auth reply: Set-Cookie header, or <auth session='...'/> body for clients that can't read
+//  Set-Cookie (browser)
+static std::string sessionCookie(const HttpResponse& reply)
+{
+  std::string cookie = reply.header("Set-Cookie");
+  if(cookie.compare(0, 8, "session=") == 0) {
+    size_t semi = cookie.find(';');
+    return cookie.substr(8, semi == std::string::npos ? std::string::npos : semi - 8);
+  }
+  pugi::xml_document doc;
+  if(!reply.body.empty() && doc.load_buffer(reply.body.data(), reply.body.size()))
+    return doc.child("auth").attribute("session").as_string();
+  return "";
+}
+
+// create whiteboard hosted on this device (others on same network can join); no login - just syncUser to identify
+//  user in whiteboard (asked for if not set); returns false w/ error message set in dialog on failure (or cancel)
+bool ScribbleApp::hostWhiteboard(SyncCreateDialog* dialog, const std::string& id, const std::string& query)
+{
+  std::shared_ptr<SWBServerThread> server = hostWhiteboardServer();
+  if(!server) {
+    dialog->setMessage(_("Unable to start whiteboard server"));
+    return false;
+  }
+  std::string port = std::to_string(server->apiPort());
+  Url url;
+  url.host = "127.0.0.1:" + port;
+  url.path = id;
+  // server has no authentication, so syncSignIn() just uses syncUser (asking for it if not set)
+  if(!syncSignIn(url))
+    return false;
+  if(!doSharedDoc(url.host, syncAPICall(url, "/v1/createswb?name=" + id + query), true)) {
+    dialog->setMessage(_("Error creating whiteboard"));
+    return false;
+  }
+  ScribbleSync* sync = activeDoc()->scribbleSync;
+  sync->hostedServer = server;
+  std::string lan = swbLanAddress();
+  sync->shareLink = (lan.empty() ? std::string(_("<this device's IP address>")) : lan) + ":" + port + "/" + id;
+  showSyncInfo();  // so user can share ID
+  return true;
 }
 
 bool ScribbleApp::openSharedDoc()
@@ -2496,22 +2629,26 @@ bool ScribbleApp::openSharedDoc(std::string sharename)
   return syncSignIn(url) && doSharedDoc(url.host, syncAPICall(url, "/v1/openswb?name=" + url.path), false);
 }
 
-bool ScribbleApp::doSharedDoc(std::string host, std::string reply, bool master)
+bool ScribbleApp::doSharedDoc(std::string host, const HttpResponse& reply, bool master)
 {
-  size_t contentpos = reply.find("\r\n\r\n");
-  if(!StringRef(reply).startsWith("HTTP/1.1 200") || contentpos == std::string::npos)
+  if(reply.status != 200)
     return false;
-  contentpos += 4;
   pugi::xml_document doc;
-  doc.load_buffer(reply.data() + contentpos, reply.size() - contentpos);
+  doc.load_buffer(reply.body.data(), reply.body.size());
   pugi::xml_node swb = doc.child("swb");
   const char* name = swb.attribute("name").as_string(NULL);
   const char* token = swb.attribute("token").as_string(NULL);
   if(!name || !token)
     return false;
+  // raw relay (old servers) is plain TCP, so can't be used for https:// server
+  std::string relays = std::string(" ") + swb.attribute("relay").as_string() + " ";
+  if(relays.find(" http ") == std::string::npos && toLower(host.substr(0, 8)) == "https://") {
+    messageBox(Warning, _("Whiteboard"), _("Server does not support secure (https) whiteboard connections."));
+    return false;
+  }
   win->actionSendImmed->setChecked(true);  // reflect state of ScribbleSync
   showNotify(_("Connecting..."), 0);
-  activeDoc()->openSharedDoc(host.c_str(), swb, master);
+  activeDoc()->openSharedDoc(host.c_str(), swb, master, syncAuthUser, syncAuthPass);
   if(!master) {
     std::string title = swb.attribute("title").as_string();
     if(title.empty())
@@ -2544,6 +2681,38 @@ bool ScribbleApp::syncSignIn(const Url& baseurl)
     pw = MD5hex(("styluslabs" + baseurl.pass).c_str(), 0, md5Temp);
   std::string msg;
   syncSession.clear();
+  syncAuthUser.clear();
+  syncAuthPass.clear();
+  bool sendBasicAuth = ScribbleSync::basicAuthAllowed(baseurl.host);
+  // server w/o authentication (e.g. whiteboard hosted by another Write)? try w/o password first, w/ syncUser as
+  //  name if none given; if name isn't known, probe server (/v1/auth w/o user) to see if password is needed
+  if(pw.empty()) {
+    std::string name = user.empty() ? trimStr(cfg->String("syncUser", "")) : user;
+    if(name.empty()) {
+      HttpResponse probe = syncAPICall(baseurl, "/v1/auth");
+      std::string body(probe.body.begin(), probe.body.end());
+      if(probe.status == 200 && body.find("<auth none='1'") != std::string::npos) {
+        SyncLoginDialog dialog("", false, _("Enter your name to identify you in the whiteboard"), false);
+        if(execDialog(&dialog) != Dialog::ACCEPTED)
+          return false;
+        name = trimStr(dialog.userEdit->text());
+        cfg->set("syncUser", name.c_str());
+      }
+      else if(probe.status == 0)
+        msg = _("Could not connect to ") + baseurl.host;
+    }
+    if(!name.empty()) {
+      HttpResponse reply = syncAPICall(baseurl, "/v1/auth?user=" + urlEncode(name.c_str()));
+      syncSession = reply.status == 200 ? sessionCookie(reply) : "";
+      if(!syncSession.empty())
+        return true;
+      if(reply.status == 0)
+        msg = _("Could not connect to ") + baseurl.host;
+      // otherwise, password is needed - prefill name in login dialog
+      if(user.empty())
+        user = name;
+    }
+  }
   for(;;) {
     bool savepw = false;
     if(user.empty() || pw.empty()) {  // we previously allowed empty username, so check here
@@ -2561,32 +2730,33 @@ bool ScribbleApp::syncSignIn(const Url& baseurl)
       savepw = saveuser && dialog.savePassword->isChecked();
     }
 
-    // we'll let QNetworkAccessManager handle the session cookie returned by /auth
+    // for reverse proxy w/ HTTP Basic auth (sent w/ all requests); password is the same hash used for signature,
+    //  so plain password is never sent (see `Write --server --htpasswd-line`)
+    if(sendBasicAuth) {
+      syncAuthUser = user;
+      syncAuthPass = pw;
+    }
     std::string ts = fstring("%lld", mSecSinceEpoch());
     std::string sig = MD5hex((pw + ts).c_str(), 0, md5Temp);
-    std::string replystr = syncAPICall(baseurl, "/v1/auth?user=" + user + "&timestamp=" + ts + "&signature=" + sig);
-    StringRef reply(replystr);
-    if(reply.startsWith("HTTP/1.1 200")) {
+    HttpResponse reply = syncAPICall(baseurl, "/v1/auth?user=" + urlEncode(user.c_str()) + "&timestamp=" + ts + "&signature=" + sig);
+    if(reply.status == 200) {
       if(savepw && saveuser)
         cfg->set("syncPass", pw.data());
-      const char* setCookieStr = "Set-Cookie: session=";
-      int c0 = reply.find(setCookieStr);
-      if(c0 > 0) {
-        c0 += strlen(setCookieStr);
-        int c1 = reply.findFirstOf("\r;", c0);
-        syncSession = reply.substr(c0, c1 - c0).toString();
-      }
+      // session cookie is sent w/ subsequent API calls
+      syncSession = sessionCookie(reply);
       return true;
     }
-    if(reply.isEmpty())
+    if(reply.status == 0)
       msg = _("Could not connect to ") + baseurl.host;
     else
-      msg = StringRef(reply).startsWith("HTTP/1.1 401") ?
-          std::string(_("Incorrect username or password.")) : (_("HTTP Error: ") + replystr.substr(9, 3));
+      msg = reply.status == 401 ? std::string(_("Incorrect username or password."))
+          : (_("HTTP Error: ") + std::to_string(reply.status));
     // try again
     if(saveuser)
       cfg->set("syncPass", "");
     pw.clear();
+    syncAuthUser.clear();
+    syncAuthPass.clear();
   }
 }
 
@@ -2616,33 +2786,49 @@ bool ScribbleApp::syncSignIn(const Url& baseurl)
   return reply;
 }*/
 
+HttpClient* ScribbleApp::httpClient()
+{
+  if(!m_httpClient) {
+    HttpClient::Options opts;
+    opts.userAgent = httpUserAgent;
+#ifdef PLATFORM_HTTP_BACKEND
+    m_httpClient = HttpClient::create(opts);
+#endif
+    if(!m_httpClient)
+      m_httpClient = createUnetHttpClient(opts);  // plain HTTP only
+  }
+  return m_httpClient.get();
+}
+
 // For sign-in and create/open SWB, I think blocking API call is actually preferrable (and easier)
-std::string ScribbleApp::syncAPICall(const Url& baseurl, const std::string& route)
+HttpResponse ScribbleApp::syncAPICall(const Url& baseurl, const std::string& route)
 {
   // TODO: show "Please Wait..." message box
-  constexpr int RECV_BUFF_LEN = 4096;
-  char recvBuff[RECV_BUFF_LEN];
-  std::string reply;
-  int sock = unet_socket(UNET_TCP, UNET_CONNECT, UNET_NOBLOCK, baseurl.host.c_str(), "7000");
-  if(sock != -1) {
-    if(unet_select(-1, sock, 4) > 0) {
-      std::string req = fstring("GET %s HTTP/1.1\r\nHost: %s\r\nConnection: close\r\nUser Agent: %s\r\n",
-          route.c_str(), baseurl.host.c_str(), httpUserAgent.c_str());
-      if(!syncSession.empty())
-        req.append("Cookie: session=").append(syncSession).append("\r\n");
-      req.append("\r\n");
-      unet_send(sock, req.data(), req.size());
-      while(unet_select(sock, -1, 4) > 0) {
-        int n = unet_recv(sock, recvBuff, RECV_BUFF_LEN);
-        if(n <= 0)
-          break;
-        reply.append(recvBuff, n);
-      }
-    }
-    unet_shutdown(sock, UNET_SHUT_RDWR);
-    unet_close(sock);
-  }
-  return reply;
+  struct Wait { std::mutex mutex; std::condition_variable cond; bool done = false; HttpResponse resp; };
+  auto w = std::make_shared<Wait>();
+  HttpRequest req(ScribbleSync::httpBaseUrl(baseurl.host) + route);
+  // browser doesn't allow Cookie header, so also send X-Session (older servers only accept Cookie)
+  if(!syncSession.empty())
+    req.headers = "Cookie: session=" + syncSession + "\r\nX-Session: " + syncSession;
+  req.user = syncAuthUser;
+  req.password = syncAuthPass;
+  req.timeout = 15;
+  httpClient()->request(std::move(req), [w](HttpResponse&& resp){
+    std::lock_guard<std::mutex> lock(w->mutex);
+    w->resp = std::move(resp);
+    w->done = true;
+    w->cond.notify_all();
+  });
+  // request timeout ensures callback is called
+#if PLATFORM_EMSCRIPTEN
+  // callback is called from browser event loop, so suspend (JSPI) until done
+  while(!w->done)
+    platformSleep(10);
+#else
+  std::unique_lock<std::mutex> lock(w->mutex);
+  w->cond.wait(lock, [&w](){ return w->done; });
+#endif
+  return std::move(w->resp);
 }
 
 // toggle sending edits
@@ -2692,7 +2878,7 @@ void ScribbleApp::showNotify(const std::string& msg, int level)
   notifyBar->node->setAttribute("fill", bg[std::max(0, std::min(level, 2))]);
   notifyBar->setVisible(true);
   // we might want to see notifications longer when testing
-#ifndef SCRIBBLE_TEST
+#if !IS_DEBUG
   notifyTimer = gui->setTimer(5000, win, notifyTimer, [this]() {
     dismissNotify();
     return 0;
@@ -2752,46 +2938,3 @@ cleanup:
 }
 #endif
 
-#ifdef SCRIBBLE_TEST
-// an alternative to this is TESTSOURCES= in Makefile.common
-#include "scribbletest/scribbletest.cpp"
-
-void ScribbleApp::runTestUI(std::string runtype)
-{
-  if(!cfg->Int("glRender")) {
-    messageBox(Error, "Cannot run tests", "Tests require GL renderer.");
-    return;
-  }
-  messageBox(Info, "Test Results - " + runtype, runTest(runtype));
-}
-
-std::string ScribbleApp::runTest(std::string runtype)
-{
-  if(runtype == runType) { ScribbleTest::exitAfterTest = true; }
-  if(runtype == "test") {
-    ScribbleTest test(SCRIBBLE_TEST_PATH);
-    test.runAll();
-    return test.resultStr;
-  }
-  else if(runtype == "synctest") {
-    ScribbleTest test(SCRIBBLE_TEST_PATH);
-    // set server for synctest
-    test.scribbleConfig->set("syncServer", cfg->String("syncServer"));
-    test.runAll(true);
-    return test.resultStr;
-  }
-  else if(runtype == "perftest") {
-    ScribbleTest test(activeDoc(), bookmarkArea, scribbleMode);
-    test.performanceTest();
-    return test.resultStr;
-  }
-  else if(runtype == "inputtest") {
-    // see 83a76eea88eb for TouchInputFilter::notifyTouchEvent test
-    ScribbleTest test(activeDoc(), bookmarkArea, scribbleMode);
-    test.inputTest();
-    return test.resultStr;
-  }
-  return runtype + " is not a valid test mode.";
-}
-
-#endif

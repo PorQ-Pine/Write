@@ -51,10 +51,6 @@ static ConstMemStream getResourceStream(const std::string& name)
 // SVG and CSS for GUI
 #include "ugui/theme.cpp"
 
-#if PLATFORM_EMSCRIPTEN
-#include "Roboto-Regular.c"
-#endif
-
 void setupResources()
 {
   static std::string guiSVG;
@@ -91,6 +87,12 @@ void setupResources()
   FSPath fontpath(Application::appDir);
   FSPath sansPath = fontpath.child("Roboto-Regular.ttf");
   if(!sansPath.exists()) {
+     // dev build: executable in syncscribble/build/<config>/
+     fontpath = FSPath(Application::appDir, "../../../scribbleres/fonts/");
+     sansPath = fontpath.child("Roboto-Regular.ttf");
+  }
+  if(!sansPath.exists()) {
+     // fallback for a standalone copy of the binary (e.g. at repo root)
      fontpath = FSPath("/", "usr/share/fonts/google-roboto");
      sansPath = fontpath.child("Roboto-Regular.ttf");
   }
@@ -100,14 +102,13 @@ void setupResources()
   sansBackupPath = FSPath("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf");
   //sansItalicPath = FSPath(fontpath, "Roboto-Italic.ttf");
 #elif PLATFORM_EMSCRIPTEN
-  Painter::loadFontMem("ui-sans", Roboto_Regular_ttf, Roboto_Regular_ttf_len);
-  const char* sans = NULL;
+  // embedded in /app w/ --embed-file (see Makefile)
+  const char* sans = sansBackupPath.c_str();
   const char* fallback = NULL;
 #endif
   if(sans && !Painter::loadFont("ui-sans", sans) && !Painter::loadFont("ui-sans", sansBackupPath.c_str())) {
     if(Application::runApplication)
-      SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, _("Error"),
-          _("Unable to load fonts.  Please reinstall Write."),  NULL);
+      platformMessageBox(_("Error"), _("Unable to load fonts.  Please reinstall Write."));  //SDL_MESSAGEBOX_ERROR
     PLATFORM_LOG("Could not add font sans from %s\n", sans);
   }
   // Also, looks like OTF (cubic beziers) is smaller than TTF (quads), so try to use that for embedded fonts

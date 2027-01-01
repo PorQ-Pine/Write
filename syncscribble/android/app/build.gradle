@@ -2,12 +2,13 @@ apply plugin: 'com.android.application'
 //apply plugin: 'com.android.library'
 
 android {
-    compileSdkVersion 30
+    compileSdkVersion 34
     namespace 'com.styluslabs.writeqt'
     defaultConfig {
         applicationId "com.styluslabs.writeqt"
-        versionCode 24
-        versionName "3.0.24"
+        // from git tags, passed by gww (see ulib/make/version.mk)
+        versionCode project.getProperty("app_versioncode").toInteger()
+        versionName String.valueOf(project.getProperty("app_versionname"))
         // SDK 18 for GLES 3.0 (linking fails for ES3.1 fns for armv7), SDK 21 for GLES 3.1
         minSdkVersion 21
         targetSdkVersion 29
@@ -18,10 +19,26 @@ android {
             }
         }
     }
+    // Stylus Labs nightly key (~/styluslabs-nightly.jks; also used by CI for nightly builds) if Gradle property
+    //  signingStoreFile is set, w/ signingStorePasswordFile (or signingStorePassword) - e.g. in
+    //  $GRADLE_USER_HOME/gradle.properties for local builds; otherwise debug key
+    def nightlyKey = project.hasProperty('signingStoreFile')
+    signingConfigs {
+        nightly {
+            if(nightlyKey) {
+                def pw = project.hasProperty('signingStorePasswordFile') ?
+                    file(project.property('signingStorePasswordFile')).text.trim() : project.property('signingStorePassword')
+                storeFile file(project.property('signingStoreFile'))
+                storePassword pw
+                keyAlias project.findProperty('signingKeyAlias') ?: 'nightly'
+                keyPassword pw
+            }
+        }
+    }
     buildTypes {
         release {
             // remove this to produced unsigned APK for upload to Google Play (after manually signing)
-            signingConfig signingConfigs.debug
+            signingConfig nightlyKey ? signingConfigs.nightly : signingConfigs.debug
             // enable this for Google Play APK
             minifyEnabled false
             // to add release specific compiler flags, add cFlags or cppFlags here
@@ -32,14 +49,14 @@ android {
         }
         arm64rel {
             //initWith(buildTypes.release)
-            signingConfig signingConfigs.debug
+            signingConfig nightlyKey ? signingConfigs.nightly : signingConfigs.debug
             minifyEnabled false
             ndk {
                 abiFilters 'arm64-v8a'
             }
         }
         x86rel {
-            signingConfig signingConfigs.debug
+            signingConfig nightlyKey ? signingConfigs.nightly : signingConfigs.debug
             minifyEnabled false
             ndk {
                 abiFilters 'x86'
@@ -49,13 +66,16 @@ android {
 
     sourceSets.main {
         jniLibs.srcDir 'libs'
+        // common Android platform layer (com.styluslabs.ugui.MainActivity)
+        java.srcDirs += '../../../ugui/platforms/android'
     }
     externalNativeBuild {
         ndkBuild {
             path 'src/main/jni/Android.mk'
         }
     }
-    ndkVersion '26.3.11579264'
+    // same NDK as ~/maps/explore (ANDROID_NDK_VERSION in its Makefile); also in gww --install-sdk and write-ci.yml
+    ndkVersion '27.3.13750724'
 
 
     lintOptions {
@@ -68,5 +88,5 @@ android {
 
 dependencies {
     implementation fileTree(include: ['*.jar'], dir: 'libs')
-    implementation 'com.android.support:support-v4:28.0.0'
+    implementation 'androidx.core:core:1.3.2'
 }

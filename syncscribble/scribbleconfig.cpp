@@ -67,6 +67,8 @@ void ScribbleConfig::init()
   // hidden option to disable back button to address accidental palm presses
   cfg["backKeyEnabled"] = 1;
   cfg["keepScreenOn"] = 0;
+  // fullscreen state is restored on startup (desktop only)
+  cfg["fullscreen"] = 0;
 
   // 1 = use Wintab instead of WM_POINTER if available; can we be sure WM_POINTER works for all USB tablets?
   cfg["useWintab"] = 1;
@@ -150,7 +152,8 @@ void ScribbleConfig::init()
   cfg["screenDPI"] = 0;
   // use sRGB color space properly if set - i.e. perform blending in linear space and convert back to sRGB
   cfg["sRGB"] = 1;
-  // nanovg-2 flags for debugging - 1<<4 == 16 == NVG_NO_FB_FETCH; 1<<5 == 32 == NVG_NO_IMG_ATOMIC
+  // for testing and debugging: XOR'd w/ flags passed to Painter() (Painter::CreateFlags in usvg/painter.h), e.g.
+  //  64 = SW_NO_XC, 512 = PAINT_DEBUG_GL
   cfg["nvgGlFlags"] = 0;
   cfg["glRender"] = 1;  // we'll try GL on first run
 
@@ -165,6 +168,8 @@ void ScribbleConfig::init()
 
   // page color
   cfg["pageColor"] = Color(Color::WHITE).argb();
+  // color of area outside pages
+  cfg["backgroundColor"] = Color(0xFF444444).argb();
   cfg["ruleColor"] = Color(0, 0, 0xFF, 0x9F).argb();
   // bookmark color and link color (default is blue)
   cfg["bookmarkColor"] = Color(Color::BLUE).argb();
@@ -279,6 +284,7 @@ void ScribbleConfig::init()
   cfgS["syncServer"] = IS_DEBUG ? "localhost" : ""; // www.styluslabs.com
   cfgS["syncUser"] = "";
   cfgS["syncPass"] = "";
+  cfg["syncHostLocal"] = 0;  // last choice for "Host on this device" in Create Whiteboard dialog
 }
 
 bool ScribbleConfig::loadConfigString(const char* cfgstr)
@@ -423,7 +429,8 @@ ScribblePen* ScribbleConfig::getPen(int num)
 void ScribbleConfig::savePen(const ScribblePen& pen, int slot)
 {
   if(slot < 0) {
-    if(pens.front() == pen) return;
+    // doc config's pen list is empty until first pen is saved to it (savePenMode == 2)
+    if(!pens.empty() && pens.front() == pen) return;
     // remove any copies of pen from list
     pens.remove(pen);
     pens.push_front(pen);

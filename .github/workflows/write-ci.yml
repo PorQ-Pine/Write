@@ -1,96 +1,170 @@
 name: Write CI
 
+# Release builds for Linux (tgz), Windows (zip) and Android (APK), uploaded as artifacts
+# - no SDL: all platforms use ugui platform layers (ugui/platforms/)
+# - fetch-depth: 0 since package version / filename uses commit count (GITCOUNT in Makefile)
+# - Windows build disabled until the Windows platform layer (ugui/platforms/winmain.cpp) has been tested
+# - a push to master that builds on all (enabled) platforms updates the "nightly" pre-release (job nightly)
+
 on:
   push:
     branches: [ "master" ]
   pull_request:
     branches: [ "master" ]
+  workflow_dispatch:  # for manual run
+    inputs:
+      tmate:
+        description: Setup tmate ssh access (after the build/tests, even if they failed)
+        type: boolean
+        default: false
 
 jobs:
   linux-build:
     runs-on: ubuntu-22.04
     steps:
-    - name: Checkout
-      run: git clone --recurse-submodules https://github.com/styluslabs/Write
-    #- run: git clone --recurse-submodules https://github.com/styluslabs/Write
-    # can't switch branch of submodule from actions/checkout: https://github.com/actions/checkout/issues/1815
-    #- run: git switch write-linux
-    #  working-directory: Write/SDL
-    #- uses: actions/checkout@v4
-    #  with:
-    #    submodules: recursive
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    - name: Checkout submodules
+      run: git submodule update --init stb pugixml miniz nanovgXC ulib usvg ugui
     - name: Install dependencies
-      run: sudo apt-get update && sudo apt-get install -y libsdl2-dev
-    - name: Build SDL
-      working-directory: Write/SDL
       run: |
-        git switch write-linux
-        make -f ../scribbleres/SDL-Makefile.unix DEBUG=0
-        make -f ../scribbleres/SDL-Makefile.unix DEBUG=1
-        ln -s ../include Release/include
-    # test doesn't work because SDL init fails due to no video device
-    #- run: make DEBUG=1 SANITIZE=0 USE_SYSTEM_SDL=0
-    #  working-directory: syncscribble
-    #- run: ./Debug/Write --glRender=0 --test
-    #  working-directory: syncscribble
-    - run: make DEBUG=0 USE_SYSTEM_SDL=0 real_tgz
-      working-directory: Write/syncscribble
-    # - name: Setup tmate session
-    #   uses: mxschmitt/action-tmate@v3
-    #   if: ${{ failure() }}
+        sudo apt-get update
+        sudo apt-get install -y libx11-dev libxi-dev libxext-dev libxcursor-dev libxrandr-dev libgl-dev libopengl-dev libglx-dev libcurl4-openssl-dev
+    - name: Build Write
+      working-directory: syncscribble
+      run: make -j$(nproc) DEBUG=0 real_tgz
+    - name: Setup tmate session
+      uses: mxschmitt/action-tmate@v3
+      if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.tmate }}
+      timeout-minutes: 15
     - name: Upload release tgz
       uses: actions/upload-artifact@v4
       with:
         name: release-22_04-tgz
-        path: Write/syncscribble/Release/*.tar.gz
+        path: syncscribble/build/Release/*.tar.gz
 
   windows-build:
+    # disabled until winmain.cpp has been built and tested on Windows; when enabling, add to nightly's needs
+    if: false
     runs-on: windows-latest
     steps:
-    - name: Checkout
-      run: git clone --recurse-submodules https://github.com/styluslabs/Write
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    - name: Checkout submodules
+      run: git submodule update --init stb pugixml miniz nanovgXC ulib usvg ugui
     - name: Download make.exe
       run: curl -L -o make.exe https://github.com/styluslabs/maps/releases/download/alpha-1/make.exe
     - name: MSVC command prompt
       uses: ilammy/msvc-dev-cmd@v1
-    - name: Build SDL
-      shell: cmd
-      working-directory: Write/SDL
-      run: |
-        git switch write-win
-        ..\..\make.exe -f ..\scribbleres\SDL-Makefile.msvc SHELL=cmd.exe
     - name: Build Write
       shell: cmd
-      working-directory: Write/syncscribble
-      run: ..\..\make.exe SHELL=cmd.exe DEBUG=0 zip
-    # SSH session to debug workflow
+      working-directory: syncscribble
+      run: ..\make.exe SHELL=cmd.exe DEBUG=0 zip
     - name: Setup tmate session
       uses: mxschmitt/action-tmate@v3
-      if: ${{ failure() }}
+      if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.tmate }}
+      timeout-minutes: 15
     - name: Upload release ZIP
       uses: actions/upload-artifact@v4
       with:
         name: release-win64-zip
-        path: Write/syncscribble/Release/*.zip
+        path: syncscribble/build/Release/*.zip
 
   android-build:
     runs-on: ubuntu-latest
     steps:
-    - name: Checkout
-      run: git clone --recurse-submodules https://github.com/styluslabs/Write
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    - name: Checkout submodules
+      run: git submodule update --init stb pugixml miniz nanovgXC ulib usvg ugui
+    - name: Install NDK
+      run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --install 'ndk;27.3.13750724'
     - name: Setup JDK
       uses: actions/setup-java@v4
       with:
         distribution: 'zulu'
         java-version: '17'
+    # signed w/ Stylus Labs nightly key (repo secrets; local copy ~/styluslabs-nightly.jks, also used for local
+    #  builds) so nightly APKs update over each other; w/o secrets (e.g. PR from a fork), debug key
     - name: Gradle Assemble
-      run: ./gww assembleRelease
-      working-directory: Write/syncscribble/android
-    # - name: Setup tmate session
-    #   uses: mxschmitt/action-tmate@v3
-    #   if: ${{ failure() }}
+      working-directory: syncscribble/android
+      env:
+        NIGHTLY_KEYSTORE_BASE64: ${{ secrets.STYLUSLABS_NIGHTLY_KEYSTORE_BASE64 }}
+        ORG_GRADLE_PROJECT_signingStorePassword: ${{ secrets.STYLUSLABS_NIGHTLY_KEYSTORE_PASSWORD }}
+      run: |
+        if [ -n "$NIGHTLY_KEYSTORE_BASE64" ]; then
+          echo "$NIGHTLY_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/nightly.jks"
+          ./gww assembleRelease -PsigningStoreFile="$RUNNER_TEMP/nightly.jks"
+          rm -f "$RUNNER_TEMP/nightly.jks"
+        else
+          echo "::warning title=Android signing::no nightly key secrets - APK signed w/ debug key"
+          ./gww assembleRelease
+        fi
+        # print signing certificate (non-fatal)
+        apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n 1)
+        { [ -n "$apksigner" ] && "$apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk | grep -E "DN:|SHA-256"; } \
+          || echo "::warning title=Android signing::could not print APK signing certificate"
+    - name: Setup tmate session
+      uses: mxschmitt/action-tmate@v3
+      if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.tmate }}
+      timeout-minutes: 15
     - name: Upload release APK
       uses: actions/upload-artifact@v4
       with:
         name: app-release-apk
-        path: Write/syncscribble/android/app/build/outputs/apk/release/app-release.apk
+        path: syncscribble/android/app/build/outputs/apk/release/app-release.apk
+
+  # The "nightly" pre-release: packages of master's latest commit under fixed names (write-linux-x86_64.tar.gz,
+  #  write-android.apk), and the nightly tag moved to it.  One at a time, and a build that's no longer master's
+  #  head when its turn comes publishes nothing (a later push's would otherwise be replaced by an earlier one's
+  #  that finished after it).  The tag is pushed w/ GITHUB_TOKEN, which starts no workflow.
+  nightly:
+    name: Nightly release
+    needs: [linux-build, android-build]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: nightly
+      cancel-in-progress: false
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    - name: Download artifacts
+      uses: actions/download-artifact@v4
+      with:
+        path: artifacts
+    - name: Publish
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        git fetch --quiet origin master
+        if [ "$(git rev-parse FETCH_HEAD)" != "$GITHUB_SHA" ]; then
+          echo "master has moved on from $GITHUB_SHA: not publishing"
+          exit 0
+        fi
+        mkdir assets
+        cp artifacts/release-22_04-tgz/*.tar.gz assets/write-linux-x86_64.tar.gz
+        cp artifacts/app-release-apk/app-release.apk assets/write-android.apk
+        git tag -f nightly "$GITHUB_SHA"
+        git push -f origin refs/tags/nightly
+        notes="Development build from master at ${GITHUB_SHA:0:8} ($(git log -1 --format=%cs "$GITHUB_SHA")): $(git log -1 --format=%s "$GITHUB_SHA" | cut -c1-300)
+
+        Untested builds of the latest code - keep backups of your documents.
+
+        - Linux (x86_64): unpack and run Write/Write; Write/setup.sh creates a desktop entry
+        - Android: write-android.apk installs as an update over earlier nightlies, but is signed w/ a different key
+          than official Write releases, so uninstall official Write first (export your documents if they are
+          stored in Write's private folder)
+        - Windows, macOS, iOS: not built yet"
+        if gh release view nightly > /dev/null 2>&1; then
+          gh release edit nightly --prerelease --title "Nightly" --notes "$notes"
+        else
+          gh release create nightly --prerelease --title "Nightly" --notes "$notes" --verify-tag
+        fi
+        gh release upload nightly assets/* --clobber
