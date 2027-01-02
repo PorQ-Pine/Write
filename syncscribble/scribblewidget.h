@@ -21,6 +21,7 @@ public:
   void startTimer(Dim periodMs);
   void setScrollPosition(Dim pos, Dim vfrac);
   void showScroller();
+  void refreshScroller();
   bool hideOverlaysForScroll();
   void showScrollOverlays();
 

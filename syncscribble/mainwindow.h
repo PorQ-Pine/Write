@@ -30,6 +30,9 @@ public:
   bool oneTimeTip(const char* id, Point pos = {}, const char* message = NULL);
 
   void togglePenToolbar();
+  void toggleHideScrollbar();
+  void setUiTheme(int theme);
+  void updateAppearanceUI();
   void toggleFullscreen();
   void toggleClippings();
   void toggleBookmarks();
@@ -138,6 +141,12 @@ public:
   Button* menuWhiteboardBtn;
   Button* undoRedoBtn;
   Button* titleButton;
+  Button* appearanceBtn = NULL;
+  Menu* appearanceMenu = NULL;
+  Button* appearanceDarkItem = NULL;
+  Button* appearanceLightItem = NULL;
+  Button* appearanceDarkPageItem = NULL;
+  Button* appearanceHideScrollbarItem = NULL;
   Button* iapButton = NULL;  // iOS IAP
   Widget* toolBarStretch;
   Widget* selPopup;

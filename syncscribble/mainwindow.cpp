@@ -378,8 +378,52 @@ void MainWindow::toggleInvertColors()
 {
   bool invert = !actionInvertColors->checked();
   actionInvertColors->setChecked(invert);
-  ScribbleApp::cfg->set("invertColors", invert);
+  ScribbleApp::cfg->set(ConfigKeys::invertColors, invert);
   redraw();
+  updateAppearanceUI();
+}
+
+void MainWindow::toggleHideScrollbar()
+{
+  bool hide = !ScribbleApp::cfg->Bool(ConfigKeys::hideScrollbar);
+  ScribbleApp::cfg->set(ConfigKeys::hideScrollbar, hide);
+  for(ScribbleArea* area : app->scribbleAreas)
+    if(area->widget) area->widget->refreshScroller();
+  if(app->bookmarkArea && app->bookmarkArea->widget)
+    app->bookmarkArea->widget->refreshScroller();
+  if(app->clippingArea && app->clippingArea->widget)
+    app->clippingArea->widget->refreshScroller();
+  updateAppearanceUI();
+}
+
+void MainWindow::setUiTheme(int theme)
+{
+  ScribbleConfig* cfg = ScribbleApp::cfg;
+  if(cfg->Int(ConfigKeys::uiTheme) == theme) {
+    updateAppearanceUI();
+    return;
+  }
+  cfg->set(ConfigKeys::uiTheme, theme);
+  app->loadConfig();  // applies window theme classes and updates appearance UI
+  redraw();
+  for(ScribbleArea* area : app->scribbleAreas)
+    if(area->widget) area->widget->redraw();
+  if(app->bookmarkArea && app->bookmarkArea->widget)
+    app->bookmarkArea->widget->redraw();
+}
+
+void MainWindow::updateAppearanceUI()
+{
+  ScribbleConfig* cfg = ScribbleApp::cfg;
+  bool light = cfg->Int(ConfigKeys::uiTheme) == 2;
+  if(appearanceDarkItem) appearanceDarkItem->setChecked(!light);
+  if(appearanceLightItem) appearanceLightItem->setChecked(light);
+  if(appearanceDarkPageItem) appearanceDarkPageItem->setChecked(cfg->Bool(ConfigKeys::invertColors));
+  if(appearanceHideScrollbarItem) appearanceHideScrollbarItem->setChecked(cfg->Bool(ConfigKeys::hideScrollbar));
+  if(appearanceBtn) {
+    const SvgDocument* moon = SvgGui::useFile(light ? ":/icons/ic_moon_outline.svg" : ":/icons/ic_moon_filled.svg");
+    appearanceBtn->setIcon(moon);
+  }
 }
 
 void MainWindow::togglePenToolbar()
@@ -552,9 +596,8 @@ ScribbleWidget* MainWindow::createScribbleAreaWidget(Widget* container, Scribble
   statusbar->node->setAttribute("box-anchor", "bottom left");
   statusbar->setMargins(0, 0, scribbleAreaStatusInset.y, scribbleAreaStatusInset.x);
 
-  // hack to make toolbar smaller - alternative would be to set toolbar dimensions in toolbar widget SVG
-  //  instead of toolbutton SVG, then provide a separate mini-toolbar widget (or size arg for createToolbar())
-  statusbar->node->setTransform(Transform2D().scale(0.5));
+  // scale down the standard toolbar buttons for the compact status bar overlay
+  statusbar->node->setTransform(Transform2D().scale(0.8));
   //statusbar->node->setAttr<float>("font-size", 18);  -- set by CSS
 
   statusbar->addWidget(areaWidget->prevPage);
@@ -563,11 +606,19 @@ ScribbleWidget* MainWindow::createScribbleAreaWidget(Widget* container, Scribble
   statusbar->addSeparator();
   statusbar->addWidget(zoomBtn);
   statusbar->addWidget(areaWidget->zoomLabel);
-  statusbar->addSeparator();
-  statusbar->addWidget(timeRangeBtn);
-  statusbar->addWidget(areaWidget->timeRangeLabel);
   contents->addWidget(statusbar);
   areaWidget->overlays.push_back(statusbar);
+
+  // time-range / history indicator on its own statusbar at bottom right
+  Toolbar* statusbarRight = createToolbar();
+  statusbarRight->node->addClass("statusbar");
+  statusbarRight->node->setAttribute("box-anchor", "bottom right");
+  statusbarRight->setMargins(0, scribbleAreaStatusInset.x, scribbleAreaStatusInset.y, 0);
+  statusbarRight->node->setTransform(Transform2D().scale(0.8));
+  statusbarRight->addWidget(timeRangeBtn);
+  statusbarRight->addWidget(areaWidget->timeRangeLabel);
+  contents->addWidget(statusbarRight);
+  areaWidget->overlays.push_back(statusbarRight);
 
   contents->addWidget(areaWidget->fileNameLabel);
   areaWidget->fileNameLabel->setVisible(false);  // only shown for multi-doc split
@@ -759,6 +810,9 @@ void MainWindow::createToolBars()
   Toolbar* tb = vertToolbar ? createVertToolbar() : createToolbar();
   Widget* stretch = NULL, *eraseBtn = NULL, *selectBtn = NULL, *insSpaceBtn = NULL, *toolsBtn = NULL;
   Menubar* toolsToolbar = NULL;
+  penToolbarAutoAdj = createPenToolbarAutoAdj();
+  penToolbarAutoAdj->setVisible(ScribbleApp::cfg->Bool("showPenToolbar"));
+  bool penToolbarAdded = false;
   auto addTBWidget = [this](Widget* w, int priority) {
     w->node->setAttr<int>("ui-priority", priority);
     tbWidgets.push_back(w);
@@ -770,10 +824,23 @@ void MainWindow::createToolBars()
     else if(tbcfg[jj] == "stretch") {
       stretch = createStretch();
       tb->addWidget(stretch);  // not included in tbWidgets
+      if(!penToolbarAdded) {
+        // inline pen controls live in the flexible gap between left and right toolbar items
+        tb->addWidget(penToolbarAutoAdj);
+        tb->addWidget(createStretch());
+        penToolbarAdded = true;
+      }
     }
     else if(tbcfg[jj] == "docTitle") {
       tb->addWidget(titleButton);
       addTBWidget(titleButton, 2);
+    }
+    else if(tbcfg[jj] == "actionShow_Bookmarks" || tbcfg[jj] == "appearance") {
+      // repurpose the old bookmark toolbar slot for the quick appearance menu; Bookmarks stays in View menu
+      if(appearanceBtn && appearanceBtn->parent() == NULL) {
+        tb->addWidget(appearanceBtn);
+        addTBWidget(appearanceBtn, Action::NormalPriority - 1);
+      }
     }
     else if(tbcfg[jj] == "undoRedoBtn") {
       tb->addWidget(undoRedoBtn);
@@ -889,10 +956,6 @@ void MainWindow::createToolBars()
   };
 
   selectFirst("#main-toolbar-container")->addWidget(adjtb);
-
-  penToolbarAutoAdj = createPenToolbarAutoAdj();
-  penToolbarAutoAdj->setVisible(ScribbleApp::cfg->Bool("showPenToolbar"));
-  selectFirst("#pen-toolbar-container")->addWidget(penToolbarAutoAdj);
 }
 
 void MainWindow::setupActions()
@@ -957,7 +1020,7 @@ void MainWindow::setupActions()
   actionInvertColors = createAction("actionInvertColors",
       "Invert Colors", "", "", [this](){ toggleInvertColors(); });
   actionInvertColors->setCheckable(true);
-  actionInvertColors->setChecked(ScribbleApp::cfg->Bool("invertColors"));
+  actionInvertColors->setChecked(ScribbleApp::cfg->Bool(ConfigKeys::invertColors));
 
   actionNew_Page_Before = createAction("actionNew_Page_Before",
       "New Page &Before", "", "Ctrl+Shift+Left", SLOT(doCommand(ID_PAGEBEFORE)));
@@ -1303,6 +1366,27 @@ void MainWindow::setupActions()
   actionOverflow_Menu->setMenu(overflowMenu);
   // never hide overflow menu
   actionOverflow_Menu->setPriority(100); //Action::HighPriority);
+
+  // quick appearance menu (opened from moon toolbar button)
+  appearanceMenu = createMenu("appearanceMenu", _("Appearance"), vertToolbar ? Menu::HORZ : Menu::VERT);
+  appearanceDarkItem = createCheckBoxMenuItem(_("Dark interface"), "#radiobutton");
+  appearanceLightItem = createCheckBoxMenuItem(_("Light interface"), "#radiobutton");
+  appearanceDarkPageItem = createCheckBoxMenuItem(_("Dark page"));
+  appearanceHideScrollbarItem = createCheckBoxMenuItem(_("Hide scrollbar"));
+  appearanceMenu->addItem(appearanceDarkItem);
+  appearanceMenu->addItem(appearanceLightItem);
+  appearanceMenu->addSeparator();
+  appearanceMenu->addItem(appearanceDarkPageItem);
+  appearanceMenu->addItem(appearanceHideScrollbarItem);
+  appearanceDarkItem->onClicked = [this](){ setUiTheme(1); };
+  appearanceLightItem->onClicked = [this](){ setUiTheme(2); };
+  appearanceDarkPageItem->onClicked = [this](){ toggleInvertColors(); };
+  appearanceHideScrollbarItem->onClicked = [this](){ toggleHideScrollbar(); };
+
+  appearanceBtn = createToolbutton(SvgGui::useFile(":/icons/ic_moon_filled.svg"), _("Appearance"));
+  appearanceBtn->setMenu(appearanceMenu);
+  setupTooltip(appearanceBtn, _("Appearance"), Tooltips::LEFT | Tooltips::BOTTOM | Tooltips::ABOVE);
+  updateAppearanceUI();
 
   // hide whiteboard menu initially
   menuWhiteboardBtn->setEnabled(false);

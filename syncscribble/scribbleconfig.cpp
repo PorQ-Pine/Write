@@ -101,6 +101,8 @@ void ScribbleConfig::init()
   cfg["bookmarkMode"] = 0;
   // after delay, completely hide scroller (1) or just dim (0)?
   cfg["autoHideScroller"] = 0;
+  // hide scroll handle/indicator completely (including after scrolling)
+  cfg[ConfigKeys::hideScrollbar] = 1;
   // how to save pens: 0 = manual, 1 = recent (global), 2 = recent (per document)
   cfg["savePenMode"] = 0;
   // show pen toolbar (several users have requested this be persisted)
@@ -147,9 +149,11 @@ void ScribbleConfig::init()
   cfg["displayTimeRange"] = 0;
 
   // UI theme: 1 = dark, 2 = light
-  cfg["uiTheme"] = 1;
+  cfg[ConfigKeys::uiTheme] = 1;
   // screen DPI override - 0 uses autodetected value
   cfg["screenDPI"] = 0;
+  // UI scale multiplier applied on top of DPI-derived scale
+  cfgF[ConfigKeys::uiScale] = 1.15f;
   // use sRGB color space properly if set - i.e. perform blending in linear space and convert back to sRGB
   cfg["sRGB"] = 1;
   // for testing and debugging: XOR'd w/ flags passed to Painter() (Painter::CreateFlags in usvg/painter.h), e.g.
@@ -164,7 +168,7 @@ void ScribbleConfig::init()
   cfg["askConvertDocs"] = 1;
 
   // color inversion
-  cfg["invertColors"] = 0;
+  cfg[ConfigKeys::invertColors] = 0;
   cfg["colorXorMask"] = 0x00FFFFFF;
 
   // page color
@@ -217,7 +221,7 @@ void ScribbleConfig::init()
   // size of border around content, as fraction of window size
   cfgF["BORDER_SIZE"] = 0.2f;
   // reduced horz border (set to 0 to just use BORDER_SIZE)
-  cfgF["horzBorder"] = 10;
+  cfgF[ConfigKeys::horzBorder] = 10;
   // autoscroll when selection dragged near edge of screen
   cfgF["autoScrollSpeed"] = 0.4f;
   // mouse wheel scroll speed

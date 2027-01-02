@@ -472,7 +472,7 @@ void ScribbleApp::loadConfig()
   AndroidHelper::acceptVolKeys = cfg->Int("volButtonMode") != 0;
 #endif
   // do this here avoids need for restart to change theme
-  if(cfg->Int("uiTheme") == 2) {
+  if(cfg->Int(ConfigKeys::uiTheme) == 2) {
     win->node->addClass("light");
     gui->setWindowXmlClass("light");  // for new windows and dialogs
   }
@@ -480,6 +480,10 @@ void ScribbleApp::loadConfig()
     win->node->removeClass("light");
     gui->setWindowXmlClass("");
   }
+  if(win->actionInvertColors)
+    win->actionInvertColors->setChecked(cfg->Bool(ConfigKeys::invertColors));
+  if(win)
+    win->updateAppearanceUI();
 
   // If we want to retain discard changes, we should make copy of doc before autosave
   // reasonable not to disable this when losing focus (on desktop), unless we save immediately

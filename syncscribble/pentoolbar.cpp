@@ -105,37 +105,13 @@ AutoAdjContainer* createPenToolbarAutoAdj()
   PenToolbar* tb = new PenToolbar;
 
   AutoAdjContainer* adjtb = new AutoAdjContainer(new SvgG(), tb);
-  adjtb->node->setAttribute("box-anchor", "hfill");
+  adjtb->node->setAttribute("box-anchor", "vfill");
   adjtb->node->addClass("pen-toolbar-autoadj");
 
   adjtb->adjFn = [tb, adjtb](const Rect& src, const Rect& dest) {
     if(dest.width() <= src.width() + 0.5 && tb->stretch->node->bounds().width() >= 1)
       return;
-    // reset
-    if(!tb->closeBtn->isVisible()) {
-      for(Widget* sep : tb->select(".toolbar-separator"))
-        sep->setVisible(true);
-      tb->closeBtn->setVisible(true);
-      tb->colorPalette->setVisible(true);
-      tb->widthPalette->setVisible(true);
-    }
-    tb->colorPalette->setNumVisible(16);
-    tb->widthPalette->setNumVisible(16);
     adjtb->repeatLayout(dest);
-    while(tb->stretch->node->bounds().width() < 1 && tb->colorPalette->numMainGroup > 0) {
-      int n = tb->colorPalette->numMainGroup - 1;
-      tb->colorPalette->setNumVisible(n);
-      tb->widthPalette->setNumVisible(n);
-      adjtb->repeatLayout(dest);
-    }
-    if(tb->stretch->node->bounds().width() < 1) {
-      for(Widget* sep : tb->select(".toolbar-separator"))
-        sep->setVisible(false);
-      tb->closeBtn->setVisible(false);
-      tb->colorPalette->setVisible(false);
-      tb->widthPalette->setVisible(false);
-      adjtb->repeatLayout(dest);
-    }
   };
 
   // feels hacky; should PenToolbar inherit from auto adj container instead?  We need more examples!
@@ -157,8 +133,6 @@ PenToolbar::PenToolbar() : Toolbar(widgetNode("#toolbar")), pen(Color::BLACK, 0)
 
   if(!widthBtnNode)
     widthBtnNode.reset(loadSVGFragment(widthBtnSVG));
-
-  node->addClass("graybar");
 
   const char* colorStr = ScribbleApp::cfg->String("savedColors", "black,red,green,blue");
   auto colorStrSplit = splitStringRef(colorStr, ',', true);
@@ -203,7 +177,11 @@ PenToolbar::PenToolbar() : Toolbar(widgetNode("#toolbar")), pen(Color::BLACK, 0)
   });
 
   colorPicker = createColorEditBox();
+  setMinWidth(colorPicker, 70, ".min-width-rect");
   colorPicker->onColorChanged = [this](Color){ updateColor(); };
+  // saved colors live in the color picker popup so the top toolbar stays compact
+  if(colorPicker->previewBtn && colorPicker->previewBtn->mMenu)
+    colorPicker->previewBtn->mMenu->addWidget(createRow({colorPalette}, "6 6"));
   // clamp length? ... user may want to paste in longer string and then cut down
   //colorPicker->hexEdit->maxLength = strlen("lightgoldenrodyellow") + 1;
 
@@ -211,7 +189,7 @@ PenToolbar::PenToolbar() : Toolbar(widgetNode("#toolbar")), pen(Color::BLACK, 0)
   // add menu indicator
   widthPreview->containerNode()->addChild(loadSVGFragment(R"#(<use fill="black"
       x="4" y="6" width="12" height="12" xlink:href=":/icons/chevron_down.svg" />)#"));
-  spinWidth = createTextSpinBox(1.25, 0.01, 0, 200, "%.3g", 120);  // 3 significant digits
+  spinWidth = createTextSpinBox(1.25, 0.01, 0, 200, "%.3g", 112);  // 3 significant digits
   spinWidth->onValueChanged = [this](Dim w){ updateWidth(); };
   // override spinbox onStep to step though PEN_WIDTHS
   spinWidth->onStep = [this](int nsteps){
@@ -251,6 +229,7 @@ PenToolbar::PenToolbar() : Toolbar(widgetNode("#toolbar")), pen(Color::BLACK, 0)
   widthPicker->node->setAttribute("margin", "0 6");
 
   Menu* widthPickerMenu = createMenu(Menu::VERT_LEFT);
+  widthPickerMenu->addWidget(createRow({widthPalette}, "6 6"));
   widthPickerMenu->addWidget(widthPicker);
   widthPickerMenu->isPressedGroupContainer = false;  // otherwise combo box menus don't close on 2nd click
   widthPreview->setMenu(widthPickerMenu);
@@ -354,19 +333,14 @@ PenToolbar::PenToolbar() : Toolbar(widgetNode("#toolbar")), pen(Color::BLACK, 0)
   closeBtn = createToolbutton(SvgGui::useFile("icons/ic_menu_cancel.svg"), "");
   //closeBtn->onClicked = [this](){ setVisible(false); };  -- must be set by auto adj container
 
-  static const char* spacerSVG = R"(<rect fill="none" width="12" height="20"/>)";
   widthGroup = createRow();
   widthGroup->node->setAttribute("box-anchor", "");  // no stretching for this subtoolbar!
   widthGroup->addWidget(spinWidth);
   widthGroup->addWidget(widthPreview);
-  widthGroup->addWidget(new Widget(loadSVGFragment(spacerSVG)));
-  widthGroup->addWidget(widthPalette);
 
   colorGroup = createRow();
   colorGroup->node->setAttribute("box-anchor", "");  // no stretching for this subtoolbar!
   colorGroup->addWidget(colorPicker);
-  colorGroup->addWidget(new Widget(loadSVGFragment(spacerSVG)));
-  colorGroup->addWidget(colorPalette);
 
   stretch = createStretch();
 

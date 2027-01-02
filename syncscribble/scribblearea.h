@@ -65,6 +65,7 @@ public:
   bool recentStrokeDeselect();
   void recentStrokeSelDone();
   void zoomCenter(Dim newZoom, bool snap = false);
+  void fitWidthOnOpen();
 
   void setViewBox(const DocViewBox &vb);
   DocViewBox getViewBox() const;
@@ -95,6 +96,9 @@ protected:
   void doDblClickAction(Point pos) override;
   void doMotionEvent(const InputEvent& event, inputevent_t eventtype) override;
   void doCancelAction(bool refresh = true) override;
+  void doResizeEvent(const Rect& newsize) override;
+  Dim fitWidthZoom() const;
+  void applyFitWidth(Point currCorner);
 
   Page* page(int n) const;
   int numPages() const;

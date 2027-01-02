@@ -7,8 +7,6 @@ const char* mainWindowSVG = R"#(
     <rect id="ios-statusbar-bg" class="toolbar" display="none" box-anchor="hfill" width="20" height="20"/>
     <g id="main-toolbar-container" box-anchor="hfill" layout="box">
     </g>
-    <g id="pen-toolbar-container" box-anchor="hfill" layout="box">
-    </g>
 
     <g id="main-container" box-anchor="fill" layout="box">
       <g class="sub-window-layout" box-anchor="fill" layout="flex" flex-direction="row">
@@ -120,6 +118,8 @@ const char* prefInfoXML = R"#(
   <pref name="uiTheme" type="int" group="User Interface"
       enum="Dark;Light" enumvals="1;2"
       title="Theme" description="User interface style" />
+  <pref name="invertColors" type="bool" level="1" group="User Interface"
+      title="Dark page" description="Invert document colors (white ink on dark page)" />
   <pref name="doubleTapSticky" type="bool" group="User Interface"
       title="Return to previous tool" description="Double tap to lock current tool" />
   <pref name="popupToolbar" type="bool" group="User Interface"
@@ -128,6 +128,8 @@ const char* prefInfoXML = R"#(
       enum="Right;Left" title="Scrollbar position" description="" / -->
   <pref name="autoHideScroller" type="bool" group="User Interface"
       title="Hide scroll handle" description="after 2 seconds" />
+  <pref name="hideScrollbar" type="bool" group="User Interface"
+      title="Always hide scroll handle" description="Never show the scroll handle/indicator" />
   <pref name="savePenMode" type="int" group="User Interface"
       enum="Manual;Recent pens;Recent per document"
       title="Saving pens" description="Method used to populate saved pen list" />
@@ -196,6 +198,8 @@ const char* prefInfoXML = R"#(
       title="Auto save interval (seconds)" description="Set to 0 to disable" />
   <pref name="screenDPI" type="int" min="0" max="1000" step="10" group="Advanced"
       title="Force screen DPI (reopen)" description="Set to 0 to use detected value" />
+  <pref name="uiScale" type="float" level="1" min="0.5" max="2.5" step="0.05" group="User Interface"
+      title="UI scale" description="Multiplier for interface size (reopen)" />
   <pref name="syncServer" type="string" group="Advanced"
       title="Whiteboard server" description="For real-time collaboration" />
   <pref name="updateCheck" type="bool" level="1" group="Advanced" exclude="mobile"

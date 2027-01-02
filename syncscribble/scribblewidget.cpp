@@ -228,7 +228,7 @@ void ScribbleWidget::startTimer(Dim periodMs)
 // passed scroll position as a fraction in [0,1]
 void ScribbleWidget::setScrollPosition(Dim pos, Dim vfrac)
 {
-  if(pos < 0 || pos > 1) {
+  if(pos < 0 || pos > 1 || scribbleView->cfg->Bool(ConfigKeys::hideScrollbar)) {
     scroller->setVisible(false);
     scrollIndicator->setVisible(false);
     return;
@@ -270,7 +270,7 @@ bool ScribbleWidget::hideOverlaysForScroll()
     for(Widget* w : overlays) { if(w) w->setVisible(false); }
   }
   if(window() && window()->gui()) {
-    scrollOverlaysTimer = window()->gui()->setTimer(500, this, scrollOverlaysTimer, [this](){
+    scrollOverlaysTimer = window()->gui()->setTimer(100, this, scrollOverlaysTimer, [this](){
       showScrollOverlays();
       return 0;
     });
@@ -283,36 +283,52 @@ void ScribbleWidget::showScrollOverlays()
   if(!scrollOverlaysHidden) return;
   scrollOverlaysHidden = false;
   for(Widget* w : overlays) { if(w) w->setVisible(true); }
-  if(scribbleView) {
-    Dim scrpos = scribbleView->maxOriginY > scribbleView->minOriginY
-        ? (scribbleView->maxOriginY - scribbleView->rawyoffset)/(scribbleView->maxOriginY - scribbleView->minOriginY) : -1;
-    Dim vfrac = scribbleView->viewportRect.height()/(scribbleView->viewportRect.height()
-        + scribbleView->maxOriginY - scribbleView->minOriginY);
-    showScroller();
-    setScrollPosition(scrpos, vfrac);
+  refreshScroller();
+}
+
+void ScribbleWidget::refreshScroller()
+{
+  if(!scribbleView || !scribbleView->cfg)
+    return;
+  if(scribbleView->cfg->Bool(ConfigKeys::hideScrollbar)) {
+    if(window() && window()->gui() && scrollerFadeTimer) {
+      window()->gui()->removeTimer(scrollerFadeTimer);
+      scrollerFadeTimer = NULL;
+    }
+    if(scroller) scroller->setVisible(false);
+    if(scrollIndicator) scrollIndicator->setVisible(false);
+    return;
   }
+  Dim scrpos = scribbleView->maxOriginY > scribbleView->minOriginY
+      ? (scribbleView->maxOriginY - scribbleView->rawyoffset)/(scribbleView->maxOriginY - scribbleView->minOriginY) : -1;
+  Dim vfrac = scribbleView->viewportRect.height()/(scribbleView->viewportRect.height()
+      + scribbleView->maxOriginY - scribbleView->minOriginY);
+  showScroller();
+  setScrollPosition(scrpos, vfrac);
 }
 
 void ScribbleWidget::showScroller()
 {
   if(!window() || !window()->gui())
     return;
-  Dim opacity = 1;
-  // finalopacity = -0.8 = 10 x -0.08 steps, 50 ms each = 500 ms hold before setting visible to false - to
-  //  account for user's reaction time
-  Dim finalopacity = scribbleView->cfg->Bool("autoHideScroller") ? -0.8 : 0.36;  //0.24;
-  scroller->node->setAttr<float>("opacity", opacity);
-  scrollIndicator->node->setAttr<float>("opacity", opacity);
-  scrollerFadeTimer = window()->gui()->setTimer(2500, this, scrollerFadeTimer, [this, opacity, finalopacity]() mutable {
-    opacity -= 0.08;
-    if(finalopacity < 0)
-      scroller->node->setAttr<float>("opacity", std::max(Dim(0), opacity));
-    scrollIndicator->node->setAttr<float>("opacity", std::max(Dim(0), opacity));
-    if(finalopacity < 0 && opacity <= finalopacity) {
+  if(scribbleView->cfg->Bool(ConfigKeys::hideScrollbar)) {
+    scroller->setVisible(false);
+    scrollIndicator->setVisible(false);
+    return;
+  }
+  scroller->node->setAttr<float>("opacity", 1);
+  scrollIndicator->node->setAttr<float>("opacity", 1);
+  // no fade animation on e-ink: show the scroll handle, then hide/dim it instantly after the delay
+  scrollerFadeTimer = window()->gui()->setTimer(2500, this, scrollerFadeTimer, [this]() {
+    if(scribbleView->cfg->Bool("autoHideScroller")) {
       scroller->setVisible(false);
       scrollIndicator->setVisible(false);
     }
-    return opacity > finalopacity ? 50 : 0;
+    else {
+      scroller->node->setAttr<float>("opacity", 0.36);
+      scrollIndicator->node->setAttr<float>("opacity", 0.36);
+    }
+    return 0;
   });
 }
 

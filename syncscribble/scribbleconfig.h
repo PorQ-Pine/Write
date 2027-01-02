@@ -10,6 +10,15 @@
 
 struct ltstr { bool operator()(const char* s1, const char* s2) const { return strcmp(s1, s2) < 0; } };
 
+// Shared configuration keys (keep names in sync with prefInfoXML in res_ui.cpp)
+namespace ConfigKeys {
+  constexpr const char* uiTheme = "uiTheme";
+  constexpr const char* uiScale = "uiScale";
+  constexpr const char* invertColors = "invertColors";
+  constexpr const char* hideScrollbar = "hideScrollbar";
+  constexpr const char* horzBorder = "horzBorder";
+}
+
 class ScribbleConfig {
   friend class ScribbleTest;
 private:

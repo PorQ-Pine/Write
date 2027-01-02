@@ -70,7 +70,7 @@ protected:
   virtual void pageSizeChanged();
 
   void doPaintEvent(Painter* qpainter, const Rect& dirty = Rect());
-  void doResizeEvent(const Rect& newsize);
+  virtual void doResizeEvent(const Rect& newsize);
 
   static const Dim zoomSteps[];
   static const unsigned int DEFAULT_ZOOM_IDX;
@@ -117,6 +117,8 @@ protected:
   Dim mScale = 1;
   Dim lastRenderedScale = 0;
   bool hasRenderedFrame = false;
+  bool fitWidthAllowed = true;
+  bool autoFitWidth = true;
   //Dim fontSize;
   Dim xorigin = 0;
   Dim yorigin = 0;

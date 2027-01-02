@@ -51,6 +51,107 @@ static ConstMemStream getResourceStream(const std::string& name)
 // SVG and CSS for GUI
 #include "ugui/theme.cpp"
 
+// High-contrast e-ink overrides: black/white with a single mid-gray for weak/disabled text.
+// Inverted fills (white on dark theme, black on light theme) are used for hover/press/checked states.
+static const char* einkThemeCSS = R"#(
+svg.window
+{
+  --dark: #000000;
+  --window: #000000;
+  --light: #FFFFFF;
+  --base: #000000;
+  --button: #000000;
+  --hovered: #FFFFFF;
+  --pressed: #FFFFFF;
+  --checked: #FFFFFF;
+  --title: #FFFFFF;
+  --text: #FFFFFF;
+  --text-weak: #808080;
+  --text-bg: #000000;
+  --icon: #FFFFFF;
+  --icon-disabled: #808080;
+}
+svg.window.light
+{
+  --dark: #FFFFFF;
+  --window: #FFFFFF;
+  --light: #000000;
+  --base: #FFFFFF;
+  --button: #FFFFFF;
+  --hovered: #000000;
+  --pressed: #000000;
+  --checked: #000000;
+  --title: #000000;
+  --text: #000000;
+  --text-weak: #808080;
+  --text-bg: #FFFFFF;
+  --icon: #000000;
+  --icon-disabled: #808080;
+}
+
+.menu { fill: var(--text); }
+.menuitem { fill: var(--window); }
+.menuitem.hovered, .menuitem.pressed { fill: var(--text); }
+.menuitem.hovered > g > .title, .menuitem.pressed > g > .title { fill: var(--text-bg); }
+.menuitem.hovered > g > .icon, .menuitem.pressed > g > .icon,
+.menuitem.hovered > g > g > .icon, .menuitem.pressed > g > g > .icon { fill: var(--text-bg); color: var(--text-bg); }
+.menuitem.checked, .menuitem.disabled { fill: var(--window); }
+.menuitem.disabled > g > .title { fill: var(--icon-disabled); }
+.comboitem { fill: var(--base); }
+.comboitem.hovered, .comboitem.pressed { fill: var(--text); }
+.comboitem.hovered text, .comboitem.pressed text { fill: var(--text-bg); }
+.listitem.pressed { fill: var(--text); }
+.listitem.pressed text { fill: var(--text-bg); }
+
+.toolbar, .toolbar.graybar { fill: var(--dark); }
+.toolbar.statusbar .toolbar-bg { fill-opacity: 1; }
+.toolbutton.hovered, .toolbutton.pressed { fill: var(--text); }
+.toolbutton.hovered > g > .icon, .toolbutton.pressed > g > .icon,
+.toolbutton.checked > g > .icon { fill: var(--text-bg); color: var(--text-bg); }
+.toolbutton.hovered > g > .title, .toolbutton.pressed > g > .title,
+.toolbutton.checked > g > .title { fill: var(--text-bg); }
+.toolbutton.checked { fill: var(--text); }
+.toolbutton.checked .checkmark { fill: var(--text-bg); }
+.toolbutton.checked.once .checkmark { fill: var(--text-bg); }
+
+.pushbutton.hovered, .pushbutton.pressed, .pushbutton.checked { fill: var(--text); }
+.pushbutton.hovered text, .pushbutton.pressed text,
+.pushbutton.checked text { fill: var(--text-bg); }
+.pushbutton .pushbtn-bg { stroke: var(--text); stroke-width: 2; }
+.pushbutton.disabled { fill: var(--button); }
+.pushbutton.disabled text { fill: var(--icon-disabled); }
+
+.separator, .statusbar .separator, .graybar .separator { fill: var(--text); }
+.statusbar { font-size: 19; }
+.statusbar .tooltip { font-size: 19; }
+
+.tooltip { fill: var(--window); }
+.tooltip rect { stroke: var(--text); stroke-width: 1; }
+.tooltip text { fill: var(--text); }
+.tooltip .alttext { fill: var(--text-weak); }
+.warning { fill: var(--text); }
+.warning text { fill: var(--text-bg); }
+
+.inputbox-bg { stroke: var(--text-weak); stroke-width: 1.5; }
+.inputbox.focused .inputbox-bg { stroke: var(--text); stroke-width: 2; }
+.inputbox.disabled text, .disabled .inputbox text { fill: var(--text-weak); }
+.checkbox { color: var(--icon); }
+.checkmark { color: var(--text); }
+.slider-handle-outer { fill: var(--text-weak); }
+.slider-handle-inner { fill: var(--text); }
+.scroll-handle { fill: var(--text); }
+
+.menu .menu-bg, .dialog .dialog-bg { stroke: var(--text); stroke-width: 1; }
+.menu, .dialog { box-shadow: 0 0 0 0 rgba(0,0,0,0); }
+.hrule.title.inactive { fill: var(--text-weak); }
+.previewbtn { color: var(--text-weak); }
+.previewbtn.hovered, .previewbtn.pressed { color: var(--text); }
+
+.scribble-scroller rect { fill: var(--text); fill-opacity: 0.75; }
+.scroll-indicator rect { fill: var(--text); }
+.pen-toolbar-autoadj .toolbar-bg { fill: none; }
+)#";
+
 void setupResources()
 {
   static std::string guiSVG;
@@ -174,6 +275,7 @@ SvgCssStylesheet* createStylesheet()
   if(guiCSS.empty()) {
     styleSheet->parse_stylesheet(defaultColorsCSS);
     styleSheet->parse_stylesheet(defaultStyleCSS);
+    styleSheet->parse_stylesheet(einkThemeCSS);
   }
   else
     styleSheet->parse_stylesheet(guiCSS.c_str());

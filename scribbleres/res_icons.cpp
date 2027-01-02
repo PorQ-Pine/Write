@@ -357,6 +357,16 @@ static const char* icons__ic_menu_document_svg = R"~~~~(<?xml version="1.0" enco
 </svg>
 )~~~~";
 
+static const char* icons__ic_menu_draw_svg = R"~~~~(<?xml version="1.0" encoding="utf-8"?>
+<svg version="1.2" baseProfile="tiny" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+  x="0px" y="0px" width="96px" height="96px" viewBox="0 0 24 24" xml:space="preserve">
+<g class="icon stroked" stroke="currentColor">
+  <path stroke-width="1" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z
+    M20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/>
+</g>
+</svg>
+)~~~~";
+
 static const char* icons__ic_menu_drawer_svg = R"~~~~(<?xml version="1.0" encoding="utf-8"?>
 <svg version="1.2" baseProfile="tiny" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
    x="0px" y="0px" width="96px" height="96px" viewBox="-64 -64 640 640" xml:space="preserve">
@@ -365,16 +375,6 @@ static const char* icons__ic_menu_drawer_svg = R"~~~~(<?xml version="1.0" encodi
     V64z M128,128h256v32H128V128z M128,192h256v32H128V192z M128,256h256v32H128V256z M496,320H16c-8.8,0-13.723,6.83-10.94,15.18
     l53.88,161.643C61.723,505.17,71.2,512,80,512h352c8.8,0,18.275-6.83,21.06-15.179l53.882-161.645
     C509.724,326.83,504.8,320,496,320z M320,384H192v-32h128V384z"/>
-</g>
-</svg>
-)~~~~";
-
-static const char* icons__ic_menu_draw_svg = R"~~~~(<?xml version="1.0" encoding="utf-8"?>
-<svg version="1.2" baseProfile="tiny" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
-  x="0px" y="0px" width="96px" height="96px" viewBox="0 0 24 24" xml:space="preserve">
-<g class="icon stroked" stroke="currentColor">
-  <path stroke-width="1" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25z
-    M20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/>
 </g>
 </svg>
 )~~~~";
@@ -409,6 +409,15 @@ static const char* icons__ic_menu_ellipsis_svg = R"~~~~(<?xml version="1.0" enco
 </svg>
 )~~~~";
 
+static const char* icons__ic_menu_erase_svg = R"~~~~(<?xml version="1.0" encoding="utf-8"?>
+<svg version="1.2" baseProfile="tiny" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+   x="0px" y="0px" width="96px" height="96px" viewBox="0 0 96 96" xml:space="preserve">
+<g class="icon">
+  <path d="M 84,27 V 12 H 69 l -44.24,44.24 15,15 z M 13.16,67.84 c -1.56,1.56 -1.56,4.08 0,5.64 l 9.36,9.36 c 1.56,1.56 4.08,1.56 5.64,0 l 7.32,-7.32 -15,-15 z"/>
+</g>
+</svg>
+)~~~~";
+
 static const char* icons__ic_menu_erase_free_svg = R"~~~~(<?xml version="1.0" encoding="utf-8"?>
 <svg version="1.2" baseProfile="tiny" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
    x="0px" y="0px" width="96px" height="96px" viewBox="0 0 96 96" xml:space="preserve">
@@ -433,15 +442,6 @@ static const char* icons__ic_menu_erase_ruled_svg = R"~~~~(<?xml version="1.0" e
   <polygon points="14.381,57.7 14.381,61.7 81.619,61.7 81.604,57.7 "/>
   <polygon points="14.381,77.7 14.381,81.7 81.619,81.7 81.604,77.7 "/>
   <polygon points="14.381,17.7 14.381,21.7 81.619,21.7 81.604,17.7 "/>
-</g>
-</svg>
-)~~~~";
-
-static const char* icons__ic_menu_erase_svg = R"~~~~(<?xml version="1.0" encoding="utf-8"?>
-<svg version="1.2" baseProfile="tiny" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
-   x="0px" y="0px" width="96px" height="96px" viewBox="0 0 96 96" xml:space="preserve">
-<g class="icon">
-  <path d="M 84,27 V 12 H 69 l -44.24,44.24 15,15 z M 13.16,67.84 c -1.56,1.56 -1.56,4.08 0,5.64 l 9.36,9.36 c 1.56,1.56 4.08,1.56 5.64,0 l 7.32,-7.32 -15,-15 z"/>
 </g>
 </svg>
 )~~~~";
@@ -536,6 +536,17 @@ static const char* icons__ic_menu_help_svg = R"~~~~(<?xml version="1.0" encoding
 </svg>
 )~~~~";
 
+static const char* icons__ic_menu_insert_space_svg = R"~~~~(<?xml version="1.0" encoding="utf-8"?>
+<svg version="1.2" baseProfile="tiny" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+   x="0px" y="0px" width="96px" height="96px" viewBox="0 0 96 96" xml:space="preserve">
+<g class="icon">
+  <path d="M14.381,75.493v6.014h67.238l-0.016-6.014H14.381z M47.716,69.654L31.349,47.329h10.209V26.493h12.213
+    v20.836h10.313L47.716,69.654z"/>
+  <polygon points="14.381,12.993 14.381,19.007 81.619,19.007 81.604,12.993 "/>
+</g>
+</svg>
+)~~~~";
+
 static const char* icons__ic_menu_insert_space_ruled_svg = R"~~~~(<?xml version="1.0" encoding="utf-8"?>
 <svg version="1.2" baseProfile="tiny" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
    x="0px" y="0px" width="96px" height="96px" viewBox="0 0 96 96" xml:space="preserve">
@@ -543,17 +554,6 @@ static const char* icons__ic_menu_insert_space_ruled_svg = R"~~~~(<?xml version=
   <polygon points="14.381,33.7 14.381,37.7 81.619,37.7 81.604,33.7 "/>
   <polygon points="14.381,55.7 14.381,59.7 81.619,59.7 81.604,55.7 "/>
   <path d="M14.381,75.493v6.014h67.238l-0.016-6.014H14.381z M47.716,69.654L31.349,47.329h10.209V26.493h12.213v20.836h10.313L47.716,69.654z"/>
-  <polygon points="14.381,12.993 14.381,19.007 81.619,19.007 81.604,12.993 "/>
-</g>
-</svg>
-)~~~~";
-
-static const char* icons__ic_menu_insert_space_svg = R"~~~~(<?xml version="1.0" encoding="utf-8"?>
-<svg version="1.2" baseProfile="tiny" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
-   x="0px" y="0px" width="96px" height="96px" viewBox="0 0 96 96" xml:space="preserve">
-<g class="icon">
-  <path d="M14.381,75.493v6.014h67.238l-0.016-6.014H14.381z M47.716,69.654L31.349,47.329h10.209V26.493h12.213
-    v20.836h10.313L47.716,69.654z"/>
   <polygon points="14.381,12.993 14.381,19.007 81.619,19.007 81.604,12.993 "/>
 </g>
 </svg>
@@ -761,6 +761,23 @@ static const char* icons__ic_menu_save_svg = R"~~~~(<?xml version="1.0" encoding
 </svg>
 )~~~~";
 
+static const char* icons__ic_menu_select_svg = R"~~~~(<?xml version="1.0" encoding="utf-8"?>
+<svg version="1.2" baseProfile="tiny" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+   x="0px" y="0px" width="96px" height="96px" viewBox="0 0 96 96" xml:space="preserve">
+<g class="icon">
+<path d="M68.71,84h-3.771v-4h3.771V84z M61.18,84h-3.77v-4h3.77V84z M53.65,84h-3.771v-4h3.771
+  V84z M38.59,84h-3.77v-4h3.77V84z M31.061,84H27.29v-4h3.771V84z M45,69H27V51h18V69z M12,12h4v4h-4V12z M12,19.76h4v3.77h-4V19.76z
+   M12,27.29h4v3.77h-4V27.29z M12,34.82h4v3.77h-4V34.82z M12,42.35h4v3.77h-4V42.35z M12,49.88h4v3.771h-4V49.88z M12,57.41h4v3.77
+  h-4V57.41z M12,64.939h4v3.771h-4V64.939z M12,72.471h4v3.771h-4V72.471z M12,80h4v4h-4V80z M19.76,12h3.77v4h-3.77V12z M19.76,80
+  h3.77v4h-3.77V80z M45,45H27V27h18V45z M27.29,12h3.771v4H27.29V12z M34.82,12h3.77v4h-3.77V12z M42.35,12h3.771v4H42.35V12z
+   M42.35,80h3.771v4H42.35V80z M49.88,12h3.771v4H49.88V12z M57.41,12h3.77v4h-3.77V12z M64.939,12h3.771v4h-3.771V12z M51,27h18v18
+  H51V27z M51,51h18v18H51V51z M72.471,12h3.771v4h-3.771V12z M72.471,80h3.771v4h-3.771V80z M80,12h4v4h-4V12z M80,19.76h4v3.77h-4
+  V19.76z M80,27.29h4v3.77h-4V27.29z M80,34.82h4v3.77h-4V34.82z M80,42.35h4v3.77h-4V42.35z M80,49.88h4v3.771h-4V49.88z M80,57.41
+  h4v3.77h-4V57.41z M80,64.939h4v3.771h-4V64.939z M80,72.471h4v3.771h-4V72.471z M80,80h4v4h-4V80z"/>
+</g>
+</svg>
+)~~~~";
+
 static const char* icons__ic_menu_select_lasso_svg = R"~~~~(<?xml version="1.0" encoding="utf-8"?>
 <svg version="1.2" baseProfile="tiny" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
    x="0px" y="0px" width="96px" height="96px" viewBox="0 0 96 96" xml:space="preserve">
@@ -814,19 +831,12 @@ static const char* icons__ic_menu_select_ruled_svg = R"~~~~(<?xml version="1.0" 
 </svg>
 )~~~~";
 
-static const char* icons__ic_menu_select_svg = R"~~~~(<?xml version="1.0" encoding="utf-8"?>
+static const char* icons__ic_menu_send_svg = R"~~~~(<?xml version="1.0" encoding="utf-8"?>
 <svg version="1.2" baseProfile="tiny" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
    x="0px" y="0px" width="96px" height="96px" viewBox="0 0 96 96" xml:space="preserve">
 <g class="icon">
-<path d="M68.71,84h-3.771v-4h3.771V84z M61.18,84h-3.77v-4h3.77V84z M53.65,84h-3.771v-4h3.771
-  V84z M38.59,84h-3.77v-4h3.77V84z M31.061,84H27.29v-4h3.771V84z M45,69H27V51h18V69z M12,12h4v4h-4V12z M12,19.76h4v3.77h-4V19.76z
-   M12,27.29h4v3.77h-4V27.29z M12,34.82h4v3.77h-4V34.82z M12,42.35h4v3.77h-4V42.35z M12,49.88h4v3.771h-4V49.88z M12,57.41h4v3.77
-  h-4V57.41z M12,64.939h4v3.771h-4V64.939z M12,72.471h4v3.771h-4V72.471z M12,80h4v4h-4V80z M19.76,12h3.77v4h-3.77V12z M19.76,80
-  h3.77v4h-3.77V80z M45,45H27V27h18V45z M27.29,12h3.771v4H27.29V12z M34.82,12h3.77v4h-3.77V12z M42.35,12h3.771v4H42.35V12z
-   M42.35,80h3.771v4H42.35V80z M49.88,12h3.771v4H49.88V12z M57.41,12h3.77v4h-3.77V12z M64.939,12h3.771v4h-3.771V12z M51,27h18v18
-  H51V27z M51,51h18v18H51V51z M72.471,12h3.771v4h-3.771V12z M72.471,80h3.771v4h-3.771V80z M80,12h4v4h-4V12z M80,19.76h4v3.77h-4
-  V19.76z M80,27.29h4v3.77h-4V27.29z M80,34.82h4v3.77h-4V34.82z M80,42.35h4v3.77h-4V42.35z M80,49.88h4v3.771h-4V49.88z M80,57.41
-  h4v3.77h-4V57.41z M80,64.939h4v3.771h-4V64.939z M80,72.471h4v3.771h-4V72.471z M80,80h4v4h-4V80z"/>
+  <polygon points="14.918,37.94 14.918,72.551 81.082,72.551 81.082,37.94 47.999,54.389 "/>
+  <polygon points="14.918,23.449 14.918,32.658 47.999,49.102 81.082,32.658 81.082,23.449 "/>
 </g>
 </svg>
 )~~~~";
@@ -836,16 +846,6 @@ static const char* icons__ic_menu_send_now_svg = R"~~~~(<?xml version="1.0" enco
    x="0px" y="0px" width="96px" height="96px" viewBox="0 0 96 96" xml:space="preserve">
 <g class="icon">
   <polygon points="20.242,75.404 25.529,50.484 58.842,48.167 58.842,47.83 25.529,45.513 20.242,20.595 75.758,48.002 "/>
-</g>
-</svg>
-)~~~~";
-
-static const char* icons__ic_menu_send_svg = R"~~~~(<?xml version="1.0" encoding="utf-8"?>
-<svg version="1.2" baseProfile="tiny" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
-   x="0px" y="0px" width="96px" height="96px" viewBox="0 0 96 96" xml:space="preserve">
-<g class="icon">
-  <polygon points="14.918,37.94 14.918,72.551 81.082,72.551 81.082,37.94 47.999,54.389 "/>
-  <polygon points="14.918,23.449 14.918,32.658 47.999,49.102 81.082,32.658 81.082,23.449 "/>
 </g>
 </svg>
 )~~~~";
@@ -963,6 +963,25 @@ static const char* icons__ic_menu_zoom_svg = R"~~~~(<?xml version="1.0" encoding
 </svg>
 )~~~~";
 
+static const char* icons__ic_moon_filled_svg = R"~~~~(<?xml version="1.0" encoding="utf-8"?>
+<svg version="1.2" baseProfile="tiny" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+  x="0px" y="0px" width="96px" height="96px" viewBox="0 0 24 24" xml:space="preserve">
+<g class="icon">
+  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+</g>
+</svg>
+)~~~~";
+
+static const char* icons__ic_moon_outline_svg = R"~~~~(<?xml version="1.0" encoding="utf-8"?>
+<svg version="1.2" baseProfile="tiny" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+  x="0px" y="0px" width="96px" height="96px" viewBox="0 0 24 24" xml:space="preserve">
+<g class="icon">
+  <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+    d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+</g>
+</svg>
+)~~~~";
+
 static const char* icons__ic_scroll_handle_svg = R"~~~~(<?xml version="1.0" encoding="utf-8"?>
 <svg version="1.2" baseProfile="tiny" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
   x="0px" y="0px" width="96px" height="96px" viewBox="0 0 96 96" xml:space="preserve">
@@ -1037,22 +1056,22 @@ static void LOAD_RES_FN() { addStringResources({
   {"icons/ic_menu_cut.svg", icons__ic_menu_cut_svg},
   {"icons/ic_menu_discard.svg", icons__ic_menu_discard_svg},
   {"icons/ic_menu_document.svg", icons__ic_menu_document_svg},
-  {"icons/ic_menu_drawer.svg", icons__ic_menu_drawer_svg},
   {"icons/ic_menu_draw.svg", icons__ic_menu_draw_svg},
+  {"icons/ic_menu_drawer.svg", icons__ic_menu_drawer_svg},
   {"icons/ic_menu_duplicate.svg", icons__ic_menu_duplicate_svg},
   {"icons/ic_menu_editbox.svg", icons__ic_menu_editbox_svg},
   {"icons/ic_menu_ellipsis.svg", icons__ic_menu_ellipsis_svg},
+  {"icons/ic_menu_erase.svg", icons__ic_menu_erase_svg},
   {"icons/ic_menu_erase_free.svg", icons__ic_menu_erase_free_svg},
   {"icons/ic_menu_erase_ruled.svg", icons__ic_menu_erase_ruled_svg},
-  {"icons/ic_menu_erase.svg", icons__ic_menu_erase_svg},
   {"icons/ic_menu_expanddown.svg", icons__ic_menu_expanddown_svg},
   {"icons/ic_menu_expandright.svg", icons__ic_menu_expandright_svg},
   {"icons/ic_menu_folder.svg", icons__ic_menu_folder_svg},
   {"icons/ic_menu_forward.svg", icons__ic_menu_forward_svg},
   {"icons/ic_menu_fullscreen.svg", icons__ic_menu_fullscreen_svg},
   {"icons/ic_menu_help.svg", icons__ic_menu_help_svg},
-  {"icons/ic_menu_insert_space_ruled.svg", icons__ic_menu_insert_space_ruled_svg},
   {"icons/ic_menu_insert_space.svg", icons__ic_menu_insert_space_svg},
+  {"icons/ic_menu_insert_space_ruled.svg", icons__ic_menu_insert_space_ruled_svg},
   {"icons/ic_menu_link.svg", icons__ic_menu_link_svg},
   {"icons/ic_menu_minus.svg", icons__ic_menu_minus_svg},
   {"icons/ic_menu_next.svg", icons__ic_menu_next_svg},
@@ -1069,12 +1088,12 @@ static void LOAD_RES_FN() { addStringResources({
   {"icons/ic_menu_redo.svg", icons__ic_menu_redo_svg},
   {"icons/ic_menu_refresh.svg", icons__ic_menu_refresh_svg},
   {"icons/ic_menu_save.svg", icons__ic_menu_save_svg},
+  {"icons/ic_menu_select.svg", icons__ic_menu_select_svg},
   {"icons/ic_menu_select_lasso.svg", icons__ic_menu_select_lasso_svg},
   {"icons/ic_menu_select_path.svg", icons__ic_menu_select_path_svg},
   {"icons/ic_menu_select_ruled.svg", icons__ic_menu_select_ruled_svg},
-  {"icons/ic_menu_select.svg", icons__ic_menu_select_svg},
-  {"icons/ic_menu_send_now.svg", icons__ic_menu_send_now_svg},
   {"icons/ic_menu_send.svg", icons__ic_menu_send_svg},
+  {"icons/ic_menu_send_now.svg", icons__ic_menu_send_now_svg},
   {"icons/ic_menu_separator.svg", icons__ic_menu_separator_svg},
   {"icons/ic_menu_set_pen.svg", icons__ic_menu_set_pen_svg},
   {"icons/ic_menu_settings.svg", icons__ic_menu_settings_svg},
@@ -1086,6 +1105,8 @@ static void LOAD_RES_FN() { addStringResources({
   {"icons/ic_menu_stretch.svg", icons__ic_menu_stretch_svg},
   {"icons/ic_menu_undo.svg", icons__ic_menu_undo_svg},
   {"icons/ic_menu_zoom.svg", icons__ic_menu_zoom_svg},
+  {"icons/ic_moon_filled.svg", icons__ic_moon_filled_svg},
+  {"icons/ic_moon_outline.svg", icons__ic_moon_outline_svg},
   {"icons/ic_scroll_handle.svg", icons__ic_scroll_handle_svg},
   {"icons/write_icon_flat.svg", icons__write_icon_flat_svg}
 }); }

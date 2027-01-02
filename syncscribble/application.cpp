@@ -197,7 +197,9 @@ void Application::setupUIScale(float horzdpi)
   }
 #endif
   // 150 - 160 dpi is pretty standard ref
-  gui->paintScale = std::max(90, int(horzdpi + 0.5f))/150.0;
+  float uiScale = ScribbleApp::cfg->Float(ConfigKeys::uiScale, 1.0f);
+  uiScale = std::max(0.5f, std::min(uiScale, 2.5f));
+  gui->paintScale = std::max(90, int(horzdpi + 0.5f))/150.0 * uiScale;
   gui->inputScale = pxRatio/gui->paintScale;
   ScribbleView::unitsPerPx = 1/gui->paintScale;
   SvgLength::defaultDpi = 150;

@@ -8,8 +8,10 @@
 
 void ClippingView::loadConfig(ScribbleConfig* _cfg)
 {
+  fitWidthAllowed = false;
+  autoFitWidth = false;
   _cfg->set("drawCursor", 1);
-  _cfg->set("horzBorder", 6);
+  _cfg->set(ConfigKeys::horzBorder, 6);
   _cfg->set("viewMode", 1);  // vertical scrolling
   ScribbleArea::loadConfig(_cfg);
   // override some config settings
@@ -112,7 +114,7 @@ bool ClippingView::doClickAction(Point pos)
 void ClippingView::pageSizeChanged()
 {
   // set scale factor for each page
-  Dim s = (getViewWidth() - 2*cfg->Float("horzBorder"))/mScale;
+  Dim s = (getViewWidth() - 2*cfg->Float(ConfigKeys::horzBorder))/mScale;
   for(int ii = 0; ii < numPages(); ii++)
     page(ii)->scaleFactor = std::min(Dim(1.0), s/page(ii)->props.width);
   ScribbleArea::pageSizeChanged();

@@ -121,6 +121,8 @@ void ScribbleDoc::newDocument()
     view->gotoPos(0, Point(-10, -10), false);
   }
   pageSizeChanged();  // pageCountChanged() is only for changes due to editing
+  for(ScribbleArea* view : views)
+    view->fitWidthOnOpen();
   // scribbleMode == NULL indicates we are a read-only doc (e.g. clippings), so no ghost page
   if(scribbleMode)
     ghostPage.reset(generatePage(INT_MAX));
@@ -217,6 +219,8 @@ Document::loadresult_t ScribbleDoc::openDocument(IOStream* strm, bool delayload)
     view->gotoPos(pagenum, pos, false);
   }
   pageSizeChanged();  // pageCountChanged() is only for changes due to editing
+  for(ScribbleArea* view : views)
+    view->fitWidthOnOpen();
   // no ghost page if any load errors to suggest user not modify document
   if((res == Document::LOAD_OK || res == Document::LOAD_EMPTYDOC) && scribbleMode)
     ghostPage.reset(generatePage(INT_MAX));

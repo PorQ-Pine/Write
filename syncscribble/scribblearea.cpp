@@ -213,12 +213,59 @@ void ScribbleArea::zoomCenter(Dim newZoom, bool snap)
   doRefresh();
 }
 
+Dim ScribbleArea::fitWidthZoom() const
+{
+  Dim xborder = cfg->Float(ConfigKeys::horzBorder);
+  Dim z = (getViewWidth() - 2*xborder)/currPage->width()/preScale;
+  return std::min(Dim(cfg->Float("MAX_ZOOM")), std::max(Dim(cfg->Float("MIN_ZOOM")), z));
+}
+
+void ScribbleArea::applyFitWidth(Point currCorner)
+{
+  if(!currPage || currPage->width() <= 0)
+    return;
+  mZoom = fitWidthZoom();
+  mScale = mZoom*preScale;
+  zoomStepsIdx = nearestZoomStep(mZoom);
+  updateContentDim();
+  Point pageCorner = pageDimToDim(Point(0, 0));
+  Dim xborder = cfg->Float(ConfigKeys::horzBorder);
+  setCornerPos(Point(pageCorner.x - xborder/mScale, currCorner.y));
+}
+
+void ScribbleArea::fitWidthOnOpen()
+{
+  if(!fitWidthAllowed || !currPage || getViewWidth() <= 0)
+    return;
+  autoFitWidth = true;
+  Point currCorner = screenToDim(Point(0, 0));
+  applyFitWidth(currCorner);
+  pageSizeChanged();
+  doRefresh();
+}
+
+void ScribbleArea::doResizeEvent(const Rect& newsize)
+{
+  if(!(fitWidthAllowed && autoFitWidth && currPage) || newsize.width() <= 0 || newsize.height() <= 0) {
+    ScribbleView::doResizeEvent(newsize);
+    return;
+  }
+  Point currCorner = screenToDim(Point(0, 0));
+  screenRect = newsize.toSize();
+  hasRenderedFrame = false;
+  viewportRect = screenToDim(screenRect.toSize());
+  doCancelAction();
+  applyFitWidth(currCorner);
+  pageSizeChanged();
+  doRefresh();
+}
+
 void ScribbleArea::roundZoom(Dim px, Dim py)
 {
   // should we still snap to width, height if continuous zoom enabled? use continuousZoom > 1?
   if(cfg->Bool("continuousZoom"))
     return;
-  Dim xborder = cfg->Float("horzBorder");
+  Dim xborder = cfg->Float(ConfigKeys::horzBorder);
   // use page under center of gesture for snapping to width, height
   int pagenum = dimToPageNum(screenToDim(Point(px, py)));
   Dim wzoom = (getViewWidth() - 2*xborder)/page(pagenum)->width()/preScale;
@@ -1265,10 +1312,11 @@ void ScribbleArea::doCommand(int itemid)
     setCenterPos(pageDimToDim(Point(currPage->width()/2/preScale, currPage->height()/2/preScale)));
     break;
   case ID_ZOOMWIDTH:
-    if(getZoom() == zoomSteps[DEFAULT_ZOOM_IDX]) {
-      Point pageCorner = pageDimToDim(Point(0, 0));  // setZoom() can change currPageNum
-      setZoom(getViewWidth()/currPage->width()/preScale - 0.02);
-      setCornerPos(pageCorner);
+    if(getZoom() == zoomSteps[DEFAULT_ZOOM_IDX] && fitWidthAllowed) {
+      autoFitWidth = true;
+      Point currCorner = screenToDim(Point(0, 0));
+      applyFitWidth(currCorner);
+      pageSizeChanged();
     } else {
       resetZoom();
     }
@@ -2541,7 +2589,7 @@ void ScribbleArea::updateContentDim()
   Dim viewwidth = getViewWidth();
   Dim viewheight = getViewHeight();
   Dim border = cfg->Float("BORDER_SIZE");
-  maxOriginX = cfg->Float("horzBorder");
+  maxOriginX = cfg->Float(ConfigKeys::horzBorder);
   if(maxOriginX <= 0 || viewMode == VIEWMODE_HORZ)  // disable for horz scroll - need room for ghost page
     maxOriginX = border * viewwidth;
   //maxOriginX = std::max(maxOriginX, cfg->Float("panBorder")*preScale + 5);

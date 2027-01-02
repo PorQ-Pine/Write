@@ -157,6 +157,7 @@ void ScribbleView::zoomBy(Dim s, Dim px, Dim py)
 // set new zoom value, centered at point px, py
 void ScribbleView::zoomTo(Dim newZoom, Dim px, Dim py)
 {
+  autoFitWidth = false;  // explicit user zoom disables snap-to-width on resize
   Point p0 = screenToDim(Point(px, py));
   setZoom(newZoom);
   // change origin so that screen point (px, py) corresponds to
@@ -658,12 +659,12 @@ void ScribbleView::doPaintEvent(Painter* painter, const Rect& dirty)
   painter->save();
   painter->translate(xorigin + panxoffset, yorigin + panyoffset);
   painter->scale(mScale, mScale);
-  if(cfg->Bool("invertColors"))
+  if(cfg->Bool(ConfigKeys::invertColors))
     painter->setColorXorMask(color_t(cfg->Int("colorXorMask")));
   drawImage(painter, screenToDim(dirtyRectScreen));
   painter->restore();
 
-  if(cfg->Bool("invertColors"))
+  if(cfg->Bool(ConfigKeys::invertColors))
     painter->setColorXorMask(color_t(cfg->Int("colorXorMask")));
   drawScreen(painter, dirtyRectScreen);
   //painter->endFrame();
